@@ -24,6 +24,23 @@ export class StillShadows {
   update(moving) { const L = this.lights; if (moving) this.after = L.length; if (this.after > 0) { this.after--; L[this.turn++ % L.length].shadow.needsUpdate = true; } }   // once round after the last move, to clear it away
 }
 
+// Draws solid things from near to far, so that what ends up hidden is rejected before it is shaded. three.js sorts by
+// material and by the middle of an object, which says little about a square 24 m wide: this goes by the nearest corner.
+// Things without a fixed place (machines, the gun) come first. Give the sky a high renderOrder, so it only fills gaps.
+export function nearFirst(stage) {
+  const { renderer, camera } = stage, box = new WeakMap(), dist = new Map(), eye = new THREE.Vector3(); let frame = -1;
+  const far = (o) => {
+    let d = dist.get(o); if (d !== undefined) return d;
+    if (o.isInstancedMesh || o.matrixAutoUpdate) d = 0;
+    else { let b = box.get(o); if (!b) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); box.set(o, b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); } d = b.distanceToPoint(eye); }
+    dist.set(o, d); return d;
+  };
+  renderer.setOpaqueSort((a, b) => {
+    if (frame !== renderer.info.render.frame) { frame = renderer.info.render.frame; dist.clear(); eye.setFromMatrixPosition(camera.matrixWorld); }
+    return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || far(a.object) - far(b.object) || a.material.id - b.material.id || a.id - b.id;
+  });
+}
+
 // Lamps that never change, compiled into every lit material of the page: diffuse light only, a few operations each
 // instead of a full light. Call once, after stage.js is loaded and before the first material compiles.
 //   lamps  [x, y, z, colour, power, reach, indoors 0|1]
@@ -39,7 +56,15 @@ export function fixedLamps(lamps, sky) {
   vec3 lampLight(vec3 p, vec3 n, float room){ vec3 e = vec3(0.0), o = vec3(0.0); if (room > 0.0) { ${group(true)} } if (room < 1.0) { o = e; e = vec3(0.0); ${group(false)} } return room > 0.0 && room < 1.0 ? mix(e, o, room) : e; }`;
   // a real light that does not reach a pixel costs that pixel nothing
   const begin = C.lights_fragment_begin; C.lights_fragment_begin = begin.replaceAll('RE_Direct( directLight', 'if ( directLight.color.r + directLight.color.g + directLight.color.b > 0.003 ) RE_Direct( directLight');
-  if (C.lights_fragment_begin === begin) console.error('arena.js: three.js changed, light skipping not applied');
+  // nor does one behind the surface: do not look up its shadow (lacquer has a surface of its own, so it still does)
+  C.lights_fragment_begin = C.lights_fragment_begin.replaceAll('( directLight.visible && receiveShadow )', '( directLight.visible && receiveShadow && LIT_SIDE )');
+  C.lights_pars_begin += `
+  #ifdef USE_CLEARCOAT
+    #define LIT_SIDE true
+  #else
+    #define LIT_SIDE ( dot( geometryNormal, directLight.direction ) > 0.0 )
+  #endif`;
+  if (!C.lights_fragment_begin.includes('LIT_SIDE') || C.lights_fragment_begin === begin) console.error('arena.js: three.js changed, light skipping not applied');
   C.lights_fragment_end = `
 #if defined( RE_IndirectDiffuse )
   { vec3 siteP = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz, siteN = normalize( ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );

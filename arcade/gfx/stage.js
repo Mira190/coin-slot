@@ -77,9 +77,24 @@ const LensShader = {
     }`
 };
 
+// Draws the scene into its own multisampled target. Everything after it is a full-screen pass with no edges to smooth,
+// so the composer's two buffers need neither samples nor depth; with them every pass would be written four times over.
+class ScenePass extends RenderPass {
+  constructor(scene, camera, composer, target) {
+    super(scene, camera); this.target = target;
+    const { renderTarget1: a, renderTarget2: b } = composer;
+    composer.swapBuffers = () => { composer.readBuffer = composer.writeBuffer; composer.writeBuffer = composer.readBuffer === a ? b : a; };
+    this.begin = () => { composer.readBuffer = target; composer.writeBuffer = a; };
+  }
+  setSize(w, h) { this.target.setSize(w, h); }
+  render(renderer, writeBuffer, readBuffer, ...rest) { this.begin(); super.render(renderer, writeBuffer, this.target, ...rest); }
+}
+
 // AO must ignore glows, water, glass and sky: they aren't solid.
 class SolidGTAOPass extends GTAOPass {
   setSize(w, h) { const k = this.scale || 1; super.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))); }
+  // Work from the depth the picture itself just wrote, instead of drawing the whole scene again for normals.
+  shareDepth(target) { target.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.setGBuffer(target.depthTexture); }
   _overrideVisibility() {
     const cache = this._visibilityCache;
     this.scene.traverse((o) => {
@@ -113,12 +128,13 @@ export class Stage {
     this.w = this.h = 1; this.time = 0;
     this.useAO = o.ao !== false; this.useDof = !!o.dof;
     // optional, for heavy scenes: `pixels` caps how many are drawn per tier whatever the screen, `aoScale`
-    // works out ambient occlusion at a lower resolution, `pace` names a key to remember the quality step under
+    // works out ambient occlusion at a lower resolution, `aoDepth` takes it from the depth buffer instead of drawing
+    // the scene again (not together with depth of field), `pace` names a key to remember the quality step under
     this.pixels = o.pixels; this.pace = o.pace; this.res = 1; this.step = 0;
 
-    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-    const c = this.composer = new EffectComposer(r, target);
-    this.ao = new SolidGTAOPass(this.scene, this.camera, 4, 4); this.ao.scale = o.aoScale;
+    const target = this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.ao = new SolidGTAOPass(this.scene, this.camera, 4, 4); this.ao.scale = o.aoScale; if (o.aoDepth) this.ao.shareDepth(target);
     this.ao.updateGtaoMaterial({ radius: o.aoRadius ?? 0.6, distanceExponent: 1.4, thickness: 1, scale: 1.15, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
     this.ao.blendIntensity = o.aoIntensity ?? 0.9;
@@ -133,7 +149,7 @@ export class Stage {
     out.material.fragmentShader = patch(patch(out.material.fragmentShader, 'uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; ' + SOUND_PIXEL), 'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv ); gl_FragColor.rgb = soundPixel(gl_FragColor.rgb);
       { float m = max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b) * toneMappingExposure, x = m - ${KNEE};
         if (x > 0.0) gl_FragColor.rgb *= (${KNEE} + x / (1.0 + x / ${SHOULDER})) / m; }`);
-    [new RenderPass(this.scene, this.camera), this.ao, this.dof, this.bloom, out, this.lens].forEach((p) => c.addPass(p));
+    [new ScenePass(this.scene, this.camera, c, target), this.ao, this.dof, this.bloom, out, this.lens].forEach((p) => c.addPass(p));
 
     const q = new URLSearchParams(location.search).get('q');
     this.locked = q !== null && TIERS[+q] !== undefined;
@@ -146,7 +162,7 @@ export class Stage {
     if (w) { this.w = w; this.h = h; }
     const t = TIERS[this.tier], pr = Math.min(devicePixelRatio || 1, t.pr, this.pixels ? Math.sqrt(this.pixels[this.tier] / (this.w * this.h)) : 9) * Math.sqrt(this.res);
     this.renderer.setPixelRatio(pr); this.renderer.setSize(this.w, this.h, false);
-    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== t.msaa) { rt.samples = t.msaa; rt.dispose(); }
+    if (this.target.samples !== t.msaa) { this.target.samples = t.msaa; this.target.dispose(); }
     this.composer.setPixelRatio(pr); this.composer.setSize(this.w, this.h);
     this.ao.enabled = this.useAO && t.ao;
     this.dof.enabled = this.useDof && t.dof && t.ao;     // depth of field reads the AO pass's depth buffer
@@ -183,7 +199,7 @@ export class Stage {
   // main thread, so the loading screen keeps moving; otherwise this returns straight away.
   async warm(ms = 8000) {
     const r = this.renderer, was = r.getRenderTarget();
-    r.setRenderTarget(this.composer.readBuffer);         // programs differ between the canvas and the HDR target
+    r.setRenderTarget(this.target);         // programs differ between the canvas and the HDR target
     let done; try { done = r.compileAsync(this.scene, this.camera); } finally { r.setRenderTarget(was); }
     await Promise.race([done, new Promise((ok) => setTimeout(ok, ms))]);
   }

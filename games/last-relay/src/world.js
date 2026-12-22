@@ -3,7 +3,7 @@
 import { THREE, RoundedBoxGeometry, noise, fbm, cells, pbr, lerp3, brushed, blob, glow, glowTexture, Batch, trs, clamp, mix, smooth, rng } from '../../../arcade/gfx/kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Mirror, wet } from '../../../arcade/gfx/mirror.js';
-import { Squares, StillShadows } from '../../../arcade/fps/arena.js';
+import { Squares, StillShadows, nearFirst } from '../../../arcade/fps/arena.js';
 import { HX, HZ, buildSite } from './arena.js';
 
 export { HX, HZ };
@@ -163,7 +163,7 @@ export function buildWorld(stage) {
   still.build(scene, (m, mat) => { m.castShadow = mat !== lit && mat !== cold && mat !== far; if (mat === lit || mat === cold) m.userData.noAO = true; });
 
   // ---- sky + light ----
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), skyMaterial()); sky.frustumCulled = false; sky.renderOrder = -10; sky.userData.noAO = true; scene.add(sky);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), skyMaterial()); sky.frustumCulled = false; sky.renderOrder = 50; sky.userData.noAO = true; scene.add(sky);
   { const es = new THREE.Scene(), s2 = new THREE.Mesh(new THREE.SphereGeometry(50, 48, 32), sky.material.clone()); s2.material.vertexShader = 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'; es.add(s2); for (const [x, y, z, c, p] of [[-18, 9, -14, 0xffc58a, 16], [18, 9, 14, 0xffb873, 16], [12, 8, -20, 0xcfe2ff, 9]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, 2.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(p), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m); } const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, 0.01, 0.1, 200).texture; pm.dispose(); }
   scene.environmentIntensity = 1.5; scene.fog = new THREE.FogExp2(0x252a30, 0.0115);
   const sun = new THREE.DirectionalLight(0xffa066, 1.5); sun.position.set(-34, 24, -52); sun.target.position.set(0, 0, 0); sun.castShadow = true; sun.shadow.mapSize.set(3072, 3072); sun.shadow.radius = 3; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05; Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 27, bottom: -27, near: 1, far: 130 }); scene.add(sun, sun.target);
@@ -172,6 +172,7 @@ export function buildWorld(stage) {
   // drifting ground mist
   const mist = []; for (let i = 0; i < 30; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x8b97a6, transparent: true, opacity: 0.045, depthWrite: false })); s.scale.set(11 + r() * 9, 2.6 + r() * 2, 1); s.position.set(-16 + r() * 50, 0.8 + r() * 0.9, (r() - 0.5) * 52); s.userData.noAO = true; scene.add(s); mist.push(s); }
 
+  nearFirst(stage);
   const shadows = new StillShadows([sun, lamps[0].s, lamps[1].s], [lamps[0].s, lamps[1].s]);
 
   let bolt = 0, next = 9;

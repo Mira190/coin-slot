@@ -158,7 +158,7 @@ function touchControls() {
 
 async function boot() {
   const wait = () => Arcade.paint(); await wait();
-  stage = new Stage(canvas, { fov: 74, near: 0.03, far: 260, pixels: [8e5, 1.15e6, 1.5e6, 2.1e6], aoScale: 0.5, pace: 'last-relay-step', exposure: 1.3, aoRadius: 0.7, bloom: { strength: 0.32, radius: 0.6, threshold: 1.2 }, lens: { vignette: 0.34, grain: 0.028, fringe: 0.0011 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
+  stage = new Stage(canvas, { fov: 74, near: 0.03, far: 260, pixels: [8e5, 1.15e6, 1.5e6, 2.1e6], aoScale: 0.5, aoDepth: true, pace: 'last-relay-step', exposure: 1.3, aoRadius: 0.7, bloom: { strength: 0.32, radius: 0.6, threshold: 1.2 }, lens: { vignette: 0.34, grain: 0.028, fringe: 0.0011 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
   world = buildWorld(stage); $('loadT').textContent = 'Arming the machines'; await wait(); gun = buildGun(); stage.scene.add(stage.camera); stage.camera.add(gun.root); fx = new FX(stage.scene); foes = new Enemies(stage.scene, world, Object.assign(hooks, { fx, sound })); world.mirror.hide.push(gun.root, fx.rain); world.onThunder = () => sound.thunder();
   const fit = () => stage.resize(innerWidth, innerHeight); addEventListener('resize', fit); fit(); $('loadT').textContent = 'Warming up'; await wait();
   await stage.warm(); idle(0, 0); gun.root.visible = true; draw(0.016, 0); fresh(); if (touch) touchControls(); $('sens').value = sens; $('sens').addEventListener('input', (e) => { sens = +e.target.value; try { localStorage.setItem('last-relay-sens', sens); } catch (err) { /* private mode */ } });
