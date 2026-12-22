@@ -1,6 +1,7 @@
 // Planar reflections for wet ground, polished floors and water. Call update() once per frame before
 // rendering, then wet(material, mirror, ...) blends the mirrored scene in by roughness and fresnel.
 import * as THREE from 'three';
+import { SOUND_PIXEL } from './stage.js';
 
 const plane = new THREE.Plane(), n = new THREE.Vector3(0, 1, 0), q = new THREE.Vector4(), clip = new THREE.Vector4();
 
@@ -51,7 +52,7 @@ export function wet(material, mirror, { mask = 'return 1.0;', ripple = 'return v
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 mirrorMat; varying vec4 vMir; varying vec3 vWp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 mwp = modelMatrix * vec4(transformed, 1.0); vWp = mwp.xyz; vMir = mirrorMat * mwp;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tMirror; uniform float mirrorOn, mTime; varying vec4 vMir; varying vec3 vWp; ${decl}
+      uniform sampler2D tMirror; uniform float mirrorOn, mTime; varying vec4 vMir; varying vec3 vWp; ${SOUND_PIXEL} ${decl}
       float wetMask(vec2 wp){ ${mask} } vec2 wetRipple(vec2 wp){ ${ripple} }`)
       .replace('#include <map_fragment>', `#include <map_fragment>\nfloat wetK = wetMask(vWp.xz); vec2 wetR = wetRipple(vWp.xz); diffuseColor.rgb *= mix(1.0, ${darken.toFixed(3)}, wetK);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.05, wetK * wetK);')
@@ -61,7 +62,7 @@ export function wet(material, mirror, { mask = 'return 1.0;', ripple = 'return v
           vec2 uv = vMir.xy / vMir.w + wn.xz * ${distort.toFixed(3)};
           float fr = ${f0.toFixed(3)} + (1.0 - ${f0.toFixed(3)}) * pow(1.0 - clamp(dot(wn, vd), 0.0, 1.0), 5.0);
           float lod = roughnessFactor * ${blur.toFixed(2)};
-          vec3 mr = min(textureLod(tMirror, clamp(uv, 0.002, 0.998), lod).rgb, vec3(6.0));
+          vec3 mr = min(soundPixel(textureLod(tMirror, clamp(uv, 0.002, 0.998), lod).rgb), vec3(6.0));
           // low quality has no mirror, and the environment map does not know what stands in the way of the sky
           { vec3 sky = reflectedLight.indirectSpecular, kept = min(sky * (1.0 - 0.75 * wetK), vec3(0.25)); outgoingLight -= (sky - kept + max(reflectedLight.directSpecular - 0.5, 0.0)) * (1.0 - mirrorOn); }
           float k = mirrorOn * ${strength.toFixed(3)} * (1.0 - smoothstep(0.45, 0.8, roughnessFactor));

@@ -21,6 +21,10 @@ const patch = (src, from, to) => { if (!src.includes(from)) console.error('stage
 THREE.ShaderChunk.lights_pars_begin = patch(THREE.ShaderChunk.lights_pars_begin, '1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( pow( lightDistance, decayExponent ) + 0.25 )');
 THREE.ShaderChunk.lights_fragment_end += `\nreflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(${GLINT_CAP.toFixed(1)}));\n`;
 
+// One invalid pixel (NaN: a negative number to a power, a zero vector normalised, often only on some graphics
+// cards) is enough for bloom to blacken the whole screen. Every pass that spreads light reads through this.
+export const SOUND_PIXEL = 'vec3 soundPixel(vec3 c){ return vec3(c.r >= 0.0 ? min(c.r, 6e4) : 0.0, c.g >= 0.0 ? min(c.g, 6e4) : 0.0, c.b >= 0.0 ? min(c.b, 6e4) : 0.0); }';
+
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 
 const DofShader = {
@@ -32,10 +36,11 @@ const DofShader = {
   fragmentShader: `
     varying vec2 vUv; uniform sampler2D tDiffuse, tDepth; uniform vec2 texel;
     uniform float near, far, focus, range, falloff, radius;
+    ${SOUND_PIXEL}
     float viewZ(vec2 uv){ float d = texture2D(tDepth, uv).x; return near * far / (far - d * (far - near)); }
     float coc(vec2 uv){ return clamp((abs(viewZ(uv) - focus) - range) / falloff, 0.0, 1.0); }
     void main(){
-      vec4 base = texture2D(tDiffuse, vUv);
+      vec4 base = texture2D(tDiffuse, vUv); base.rgb = soundPixel(base.rgb);
       float c = coc(vUv);
       if (c < 0.02) { gl_FragColor = base; return; }
       vec3 sum = base.rgb; float w = 1.0;
@@ -43,7 +48,7 @@ const DofShader = {
         float r = sqrt(float(i) / 28.0), a = float(i) * 2.39996;
         vec2 uv = vUv + vec2(cos(a), sin(a)) * r * radius * c * texel;
         float k = smoothstep(0.0, 0.25, coc(uv)) + 0.02;
-        sum += min(texture2D(tDiffuse, uv).rgb, vec3(12.0)) * k; w += k;
+        sum += min(soundPixel(texture2D(tDiffuse, uv).rgb), vec3(12.0)) * k; w += k;
       }
       gl_FragColor = vec4(sum / w, base.a);
     }`
@@ -117,8 +122,8 @@ export class Stage {
     Object.entries(o.lens || {}).forEach(([k, v]) => { const u = this.lens.uniforms[k]; if (u.value && u.value.set) u.value.set(v); else u.value = v; });
     const hp = this.bloom.materialHighPassFilter, out = new OutputPass();
     hp.uniforms.cap = { value: BLOOM_CAP / r.toneMappingExposure };
-    hp.fragmentShader = patch(patch(hp.fragmentShader, 'uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform float cap;'), 'vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); { float m = max(max(texel.r, texel.g), max(texel.b, 1e-4)); texel.rgb *= min(m, cap) / m; }');
-    out.material.fragmentShader = patch(out.material.fragmentShader, 'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
+    hp.fragmentShader = patch(patch(hp.fragmentShader, 'uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform float cap; ' + SOUND_PIXEL), 'vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = soundPixel(texel.rgb); { float m = max(max(texel.r, texel.g), max(texel.b, 1e-4)); texel.rgb *= min(m, cap) / m; }');
+    out.material.fragmentShader = patch(patch(out.material.fragmentShader, 'uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; ' + SOUND_PIXEL), 'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv ); gl_FragColor.rgb = soundPixel(gl_FragColor.rgb);
       { float m = max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b) * toneMappingExposure, x = m - ${KNEE};
         if (x > 0.0) gl_FragColor.rgb *= (${KNEE} + x / (1.0 + x / ${SHOULDER})) / m; }`);
     [new RenderPass(this.scene, this.camera), this.ao, this.dof, this.bloom, out, this.lens].forEach((p) => c.addPass(p));

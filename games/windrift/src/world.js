@@ -1,5 +1,6 @@
 // The headland: terrain with sea cliffs, the road surface, water, sky, sun and air. Structures live in build.js.
 import { THREE, rng, noise } from '../../../arcade/gfx/kit.js';
+import { SOUND_PIXEL } from '../../../arcade/gfx/stage.js';
 import { Mirror } from '../../../arcade/gfx/mirror.js';
 import { HW, clamp, mix, smooth, locate, onRoad } from './track.js';
 import { G, SUN, SUN_COLOR, SUN_POWER, SKY_GLSL, AIR, NOISE_GLSL, skyMaterial, surfaces, fA, fB } from './look.js';
@@ -72,7 +73,7 @@ function road(T, S, mirror) {
     Object.assign(s.uniforms, mirror.uniforms, { tG: { value: S.ground.map }, tMask: { value: S.mask }, uPlane: py, uTime: G.time });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aR; varying vec4 vR; varying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = transformed; vR = aR;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tG, tMask, tMirror; uniform mat4 mirrorMat; uniform float mirrorOn, uPlane, uTime; varying vec4 vR; varying vec3 vWp; ${NOISE_GLSL}
+      ${SOUND_PIXEL} uniform sampler2D tG, tMask, tMirror; uniform mat4 mirrorMat; uniform float mirrorOn, uPlane, uTime; varying vec4 vR; varying vec3 vWp; ${NOISE_GLSL}
       float band(float x, float c, float w, float f){ return 1.0 - smoothstep(w, w + f, abs(x - c)); }`)
       .replace('#include <map_fragment>', `
         float lat = vR.x, al = abs(lat), sm = vR.y, px = fwidth(lat) * 0.7 + 0.004, ps = fwidth(sm) * 0.7 + 0.004;
@@ -101,7 +102,7 @@ function road(T, S, mirror) {
         { vec2 rp = vWp.xz * 5.0 + uTime * vec2(0.7, 0.4); vec2 rs = (vec2(vn(rp), vn(rp + 17.0)) - 0.5) * 0.02; vec3 wetN = normalize((viewMatrix * vec4(rs.x, 1.0, rs.y, 0.0)).xyz); normal = normalize(mix(normal, wetN, max(wetK, damp * 0.45))); }`)
       .replace('#include <opaque_fragment>', `
         { vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz), vd = normalize(cameraPosition - vWp); vec4 mp = mirrorMat * vec4(vWp + vec3(0.0, 2.0 * (uPlane - vWp.y), 0.0), 1.0); vec2 mu = mp.xy / mp.w + nw.xz * 0.1;
-          float fr = 0.03 + 0.97 * pow(1.0 - clamp(dot(nw, vd), 0.0, 1.0), 5.0); vec3 mr = min(textureLod(tMirror, clamp(mu, 0.002, 0.998), 0.7).rgb, vec3(9.0)), mb = min(textureLod(tMirror, clamp(mu, 0.002, 0.998), 5.0).rgb, vec3(5.0));
+          float fr = 0.03 + 0.97 * pow(1.0 - clamp(dot(nw, vd), 0.0, 1.0), 5.0); vec3 mr = min(soundPixel(textureLod(tMirror, clamp(mu, 0.002, 0.998), 0.7).rgb), vec3(9.0)), mb = min(soundPixel(textureLod(tMirror, clamp(mu, 0.002, 0.998), 5.0).rgb), vec3(5.0));
           outgoingLight -= (reflectedLight.indirectSpecular * 0.4 + max(reflectedLight.directSpecular - 1.0, 0.0)) * wetK * (1.0 - mirrorOn); float k = mirrorOn * wetK; outgoingLight -= (reflectedLight.indirectSpecular + max(reflectedLight.directSpecular - 4.0, 0.0)) * k; outgoingLight = mix(outgoingLight, outgoingLight * (1.0 - fr) + mr * fr, k); outgoingLight += mb * mirrorOn * (1.0 - wetK) * damp * (1.0 - cov) * 0.16 * pow(1.0 - clamp(vd.y, 0.0, 1.0), 6.0); }
         #include <opaque_fragment>`);
   };

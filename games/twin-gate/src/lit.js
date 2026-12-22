@@ -93,10 +93,19 @@ export function bake(cell = 1.25, rays = 48) {
   const min = [-0.4, -5, -0.4], max = [33.4, 12, 21.4], N = min.map((v, i) => Math.ceil((max[i] - v) / cell) + 1), n = N[0] * N[1] * N[2];
   const list = boxes.filter((b) => !b.glass && b.x0 > -2).concat([{ x0: 0, y0: -3, z0: 0, x1: 33, y1: WATER, z1: 21, m: 'bed', water: true }]), nb = list.length, B = new Float32Array(nb * 6); list.forEach((b, i) => B.set([b.x0, b.y0, b.z0, b.x1, b.y1, b.z1], i * 6));
   let hb = -1, ht = 0, ha = 0, hs = 0;
-  const cast = (ox, oy, oz, dx, dy, dz, tmax, any) => {
+  const all = Int32Array.from({ length: nb }, (_, i) => i);
+  // Boxes a ray cannot meet are left out beforehand; what it hits stays exactly the same.
+  // Rays from one point: a box behind the point is of no use, so each of the 8 directions gets its own list.
+  const oct = Array.from({ length: 8 }, () => new Int32Array(nb)), octN = new Int32Array(8);
+  const around = (ox, oy, oz) => { octN.fill(0); for (let i = 0, k = 0; i < nb; i++, k += 6) { const px = B[k + 3] > ox, nx = B[k] < ox, py = B[k + 4] > oy, ny = B[k + 1] < oy, pz = B[k + 5] > oz, nz = B[k + 2] < oz; for (let o = 0; o < 8; o++) if ((o & 1 ? px : nx) && (o & 2 ? py : ny) && (o & 4 ? pz : nz)) oct[o][octN[o]++] = i; } };
+  // Rays towards the sun all run the same way: slide every box along them onto the ground and file it by square metre.
+  const GX = 128, sx = SUN.x / SUN.y, sz = SUN.z / SUN.y, bin = Array.from({ length: GX * GX }, () => []), cellOf = (v) => Math.max(0, Math.min(GX - 1, Math.floor(v) + 48));
+  for (let i = 0, k = 0; i < nb; i++, k += 6) { let a0 = 1e9, a1 = -1e9, c0 = 1e9, c1 = -1e9; for (let c = 0; c < 8; c++) { const y = B[k + (c & 2 ? 4 : 1)], a = B[k + (c & 1 ? 3 : 0)] - y * sx, b = B[k + (c & 4 ? 5 : 2)] - y * sz; a0 = Math.min(a0, a); a1 = Math.max(a1, a); c0 = Math.min(c0, b); c1 = Math.max(c1, b); } for (let z = cellOf(c0 - 0.01); z <= cellOf(c1 + 0.01); z++) for (let x = cellOf(a0 - 0.01); x <= cellOf(a1 + 0.01); x++) bin[z * GX + x].push(i); }
+  const sunBin = (x, y, z) => bin[cellOf(z - y * sz) * GX + cellOf(x - y * sx)];
+  const cast = (ox, oy, oz, dx, dy, dz, tmax, any, near = all, count = near.length) => {
     const ix = 1 / (dx || 1e-9), iy = 1 / (dy || 1e-9), iz = 1 / (dz || 1e-9); hb = -1; ht = tmax;
-    for (let i = 0, k = 0; i < nb; i++, k += 6) {
-      let a = (B[k] - ox) * ix, b = (B[k + 3] - ox) * ix, t0 = a < b ? a : b, t1 = a < b ? b : a, ax = 0; a = (B[k + 1] - oy) * iy; b = (B[k + 4] - oy) * iy; let lo = a < b ? a : b, hi = a < b ? b : a; if (lo > t0) { t0 = lo; ax = 1; } if (hi < t1) t1 = hi; if (t0 > t1) continue;
+    for (let n = 0; n < count; n++) {
+      const i = near[n], k = i * 6; let a = (B[k] - ox) * ix, b = (B[k + 3] - ox) * ix, t0 = a < b ? a : b, t1 = a < b ? b : a, ax = 0; a = (B[k + 1] - oy) * iy; b = (B[k + 4] - oy) * iy; let lo = a < b ? a : b, hi = a < b ? b : a; if (lo > t0) { t0 = lo; ax = 1; } if (hi < t1) t1 = hi; if (t0 > t1) continue;
       a = (B[k + 2] - oz) * iz; b = (B[k + 5] - oz) * iz; lo = a < b ? a : b; hi = a < b ? b : a; if (lo > t0) { t0 = lo; ax = 2; } if (hi < t1) t1 = hi; if (t0 > t1 || t0 < 1e-3 || t0 >= ht) continue; ht = t0; hb = i; ha = ax; if (any) return true;
     }
     hs = ha === 0 ? -Math.sign(dx) : ha === 1 ? -Math.sign(dy) : -Math.sign(dz); return hb >= 0;
@@ -107,10 +116,12 @@ export function bake(cell = 1.25, rays = 48) {
   const at = (x, y, z) => x + N[0] * (y + N[1] * z), L = [0, 0, 0];
   for (let z = 0; z < N[2]; z++) for (let y = 0; y < N[1]; y++) for (let x = 0; x < N[0]; x++) {
     const px = min[0] + x * cell, py = min[1] + y * cell, pz = min[2] + z * cell, c = at(x, y, z); if (inside(px, py, pz)) continue; ok[c] = 1;
+    around(px, py, pz);
     for (const d of dirs) {
-      if (!cast(px, py, pz, d[0], d[1], d[2], 60)) { const g = d[1] > -0.1 ? SKY_POWER * (0.55 + 0.45 * Math.max(0, d[1])) : 0.25; L[0] = SKY[0] * g; L[1] = SKY[1] * g; L[2] = SKY[2] * g; if (d[2] < 0) { L[0] *= 1.8; L[1] *= 1.6; L[2] *= 1.35; } add(c, d, L); continue; }
+      const o = (d[0] > 0 ? 1 : 0) + (d[1] > 0 ? 2 : 0) + (d[2] > 0 ? 4 : 0);
+      if (!cast(px, py, pz, d[0], d[1], d[2], 60, false, oct[o], octN[o])) { const g = d[1] > -0.1 ? SKY_POWER * (0.55 + 0.45 * Math.max(0, d[1])) : 0.25; L[0] = SKY[0] * g; L[1] = SKY[1] * g; L[2] = SKY[2] * g; if (d[2] < 0) { L[0] *= 1.8; L[1] *= 1.6; L[2] *= 1.35; } add(c, d, L); continue; }
       const t = ht - 0.01, b = list[hb], al = ALB[b.m] || ALB.wall, a = ha, s = hs, hx = px + d[0] * t, hy = py + d[1] * t, hz = pz + d[2] * t, nr = [a === 0 ? s : 0, a === 1 ? s : 0, a === 2 ? s : 0]; let e = [0, 0, 0];
-      const nl = -(nr[0] * SUN.x + nr[1] * SUN.y + nr[2] * SUN.z); if (nl > 0 && !cast(hx, hy, hz, -SUN.x, -SUN.y, -SUN.z, 60, true)) e = SUN_COL.map((v) => v * SUN_POWER * nl);
+      const nl = -(nr[0] * SUN.x + nr[1] * SUN.y + nr[2] * SUN.z); if (nl > 0 && !cast(hx, hy, hz, -SUN.x, -SUN.y, -SUN.z, 60, true, sunBin(hx, hy, hz))) e = SUN_COL.map((v) => v * SUN_POWER * nl);
       for (const l of lamps) { const vx = l.p[0] - hx, vy = l.p[1] - hy, vz = l.p[2] - hz, r2 = vx * vx + vy * vy + vz * vz; if (r2 > 90) continue; const r = Math.sqrt(r2), k = (nr[0] * vx + nr[1] * vy + nr[2] * vz) / r; if (k <= 0 || cast(hx, hy, hz, vx / r, vy / r, vz / r, r - 0.3, true)) continue; const q = l.i * k / Math.max(0.3, r2); e[0] += l.c[0] * q; e[1] += l.c[1] * q; e[2] += l.c[2] * q; }
       for (let j = 0; j < 3; j++) L[j] = al[j] * e[j] / Math.PI; add(c, d, L); rec.push(c, d, hx, hy, hz, nr, al);
     }

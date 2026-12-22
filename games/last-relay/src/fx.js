@@ -43,7 +43,7 @@ export class FX {
   }
   hit(p, big) { for (let i = 0; i < (big ? 16 : 8); i++) this.sparks.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 7, Math.random() * 4.5, (Math.random() - 0.5) * 7, i % 3 ? 0xffa850 : 0x9fd0ff, 0.045, 0.3 + Math.random() * 0.4, -9); }
   explode(p, s = 1) {
-    this.light(p, 58 * s, 0xff9038, 7); for (let i = 0; i < 2; i++) { const f = this.fire[this.fi++ % 12]; f.s.position.copy(p).add(_v.set((Math.random() - 0.5) * s * 0.7, 0, (Math.random() - 0.5) * s * 0.7)); f.y = p.y; f.s.visible = true; f.s.material.rotation = Math.random() * 6.3; f.life = f.t = 0.26 + i * 0.12; f.k = s * (0.25 + 0.75 * Math.sqrt(this.near(p, 4))) * (1 - i * 0.25); }
+    this.light(p, 46 * s, 0xff9038, 7); for (let i = 0; i < 2; i++) { const f = this.fire[this.fi++ % 12]; f.s.position.copy(p).add(_v.set((Math.random() - 0.5) * s * 0.7, 0, (Math.random() - 0.5) * s * 0.7)); f.y = p.y; f.s.visible = true; f.s.material.rotation = Math.random() * 6.3; f.life = f.t = 0.26 + i * 0.12; f.k = s * (0.25 + 0.75 * Math.sqrt(this.near(p, 4))) * (1 - i * 0.25); }
     for (let i = 0; i < 46 * s; i++) { const a = Math.random() * 6.3, v = 3 + Math.random() * 10; this.sparks.spawn(p.x, p.y, p.z, Math.cos(a) * v, Math.random() * 7, Math.sin(a) * v, i % 4 ? 0xff8a30 : 0xffe0a0, 0.05 + Math.random() * 0.05, 0.5 + Math.random() * 0.9, -9); }
     for (let i = 0; i < 12 * s; i++) this.metal.spawn(p, V((Math.random() - 0.5) * 9, 2 + Math.random() * 5, (Math.random() - 0.5) * 9), i % 2 ? 0x2a2d30 : 0x6a6a62, 0.05 + Math.random() * 0.09, 2.4);
     for (let i = 0; i < 5 * s; i++) this.smoke(_v.copy(p).add(V((Math.random() - 0.5) * 0.6 * s, Math.random() * 0.5, (Math.random() - 0.5) * 0.6 * s)), 0.9 * s, 1.6 + Math.random(), 0.6, 0.9, i % 2 ? 0x2a2826 : 0x4a4641, 1.7);

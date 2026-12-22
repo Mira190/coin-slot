@@ -1,6 +1,7 @@
 // The road and everything beside it. All of it is laid out along the centre line the game generates:
 // `Path` integrates segment curvature into positions, ribbons and props are placed on top of it.
 import { THREE, RoundedBoxGeometry, noise, fbm, cells, pbr, lerp3, Batch, clamp, mix, smooth, rng } from '../../../arcade/gfx/kit.js';
+import { SOUND_PIXEL } from '../../../arcade/gfx/stage.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const M = 1.5, HALF = 4.4, BACK = 16, AHEAD = 226, LAMP = 20, LAMP_H = 8.4, LAMP_X = 3.5, BEND = 0.003, WRAP = 480;
@@ -55,7 +56,7 @@ function roadMaterial(mirror, lamps) {
     Object.assign(s.uniforms, mirror.uniforms, lamps, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 mirrorMat; varying vec4 vMir; varying vec3 vWp; varying vec2 vR;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 mwp = modelMatrix * vec4(transformed, 1.0); vWp = mwp.xyz; vMir = mirrorMat * mwp; vR = uv;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tMirror, tN; uniform float mirrorOn, mTime, rowS; uniform vec4 lampA; varying vec4 vMir; varying vec3 vWp; varying vec2 vR; float wetK, pud; vec4 nz;
+      ${SOUND_PIXEL} uniform sampler2D tMirror, tN; uniform float mirrorOn, mTime, rowS; uniform vec4 lampA; varying vec4 vMir; varying vec3 vWp; varying vec2 vR; float wetK, pud; vec4 nz;
       float band(float d, float w){ float a = fwidth(d); return 1.0 - smoothstep(w - a * 0.5, w + a, abs(d)); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         nz = texture2D(tN, vR / vec2(20.0, 24.0)); vec4 n2 = texture2D(tN, vR / vec2(6.0, 8.0) + 0.37); float x = vR.x, ax = abs(x);
@@ -79,7 +80,7 @@ function roadMaterial(mirror, lamps) {
           vec3 wn = inverseTransformDirection(normal, viewMatrix), vd = normalize(cameraPosition - vWp); float fr = 0.035 + 0.965 * pow(1.0 - clamp(dot(normalize(mix(wn, vec3(0.0, 1.0, 0.0), 0.5)), vd), 0.0, 1.0), 5.0);
           vec2 uv = vMir.xy / vMir.w; float rg = mix(0.5, 0.06, pud), dist = 1.0 / (1.0 + vMir.w * 0.03); uv += wn.xz * vec2(0.05, 0.09) * mix(0.8, 0.5, pud);
           float j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))); vec3 mr = vec3(0.0); float w = 0.0;   // film over rough stone smears reflections toward the viewer
-          for (int i = 0; i < 9; i++) { float o = (float(i) + j - 4.5) / 4.5, k = exp(-o * o * 1.8); vec2 q = uv + vec2(o * 0.006 * sin(o * 9.0), o * (0.17 * dist + 0.01)) * rg; mr += min(textureLod(tMirror, clamp(q, 0.002, 0.998), rg * 4.4).rgb, vec3(9.0)) * k; w += k; }
+          for (int i = 0; i < 9; i++) { float o = (float(i) + j - 4.5) / 4.5, k = exp(-o * o * 1.8); vec2 q = uv + vec2(o * 0.006 * sin(o * 9.0), o * (0.17 * dist + 0.01)) * rg; mr += min(soundPixel(textureLod(tMirror, clamp(q, 0.002, 0.998), rg * 4.4).rgb), vec3(9.0)) * k; w += k; }
           mr /= w; float k = mirrorOn * mix(0.72, 1.0, pud) * (1.0 - ln * 0.55);
           outgoingLight -= reflectedLight.indirectSpecular * mix(0.85, 1.0, mirrorOn) + max(reflectedLight.directSpecular - 1.2, 0.0); outgoingLight = mix(outgoingLight, outgoingLight * (1.0 - fr) + mr * fr, k); }
         #include <opaque_fragment>`);

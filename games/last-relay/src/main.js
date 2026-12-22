@@ -20,11 +20,11 @@ const WAVES = [
 const canvas = $('gl'), sound = new Sound();
 let stage, world, gun, fx, foes, mode = 'load', G = null, last = 0, shakeA = 0, sens = 1, best = window.Arcade.best();
 try { sens = +localStorage.getItem('last-relay-sens') || 1; } catch (e) { /* private mode */ }
-const pl = { p: V(3, 0, 10.6), v: V(), h: 1.75, eye: 1.62, yaw: 0.16, pitch: 0.02, ground: true, hp: 100, hurtT: 9, chest: V(), speed: 0, step: 0, kick: 0, kickX: 0, land: 0 };
+const pl = { p: V(8, 0, 9), v: V(), h: 1.75, eye: 1.62, yaw: 0.72, pitch: 0.05, ground: true, hp: 100, hurtT: 9, chest: V(), speed: 0, step: 0, kick: 0, kickX: 0, land: 0 };
 const inp = { keys: {}, fire: false, aim: false, mx: 0, my: 0, jx: 0, jy: 0 }, dirs = [];
 
 function fresh() {
-  Object.assign(pl, { hp: 100, hurtT: 9, yaw: 0.16, pitch: 0.02, kick: 0 }); pl.p.set(3, 0, 10.6); pl.v.set(0, 0, 0);
+  Object.assign(pl, { hp: 100, hurtT: 9, yaw: 0.72, pitch: 0.05, kick: 0 }); pl.p.set(8, 0, 9); pl.v.set(0, 0, 0);
   G = { t: 0, wave: -1, wt: 0, step: 0, lull: 3.2, relay: 100, uplink: 0, ammo: MAG, cd: 0, rl: 0, emp: 0.4, score: 0, kills: 0, shots: 0, hits: 0, streak: 0, streakT: 0, over: 0, empT: 9 };
   foes.clear(); dirs.length = 0; gun.state.reload = -1;
 }

@@ -49,7 +49,7 @@ export class GateView {
       const mir = new Mirror({ renderer: stage.renderer, scene: stage.scene, camera: this.cam, w: 4, h: 4, tier: 1, time: 0 }, { y: world.mirror.y, scale: 0.6, hide: world.mirror.hide }); mir.cam.layers.enable(AVATAR);
       return { group, cup: cm2, film, arcs, halo, rt, mir, fade: 0 };
     });
-    this.sparks = new Sparks(stage.scene, 260); this.sparks.points.userData.noAO = true; this.probeRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.FloatType }); this.probeCam = new THREE.PerspectiveCamera(110, 1, 0.05, 40); this.probeT = 0; this.buf = new Float32Array(16 * 16 * 4); this.beams = [0, 1].map(() => this.beam());
+    this.sparks = new Sparks(stage.scene, 260); this.sparks.points.userData.noAO = true; this.probeRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }); this.probeCam = new THREE.PerspectiveCamera(110, 1, 0.05, 40); this.probeT = 0; this.buf = new Uint16Array(16 * 16 * 4); this.beams = [0, 1].map(() => this.beam());
   }
   beam() { // the visible shaft of daylight leaving a gate
     const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, c: { value: new THREE.Color(1, 0.83, 0.62) }, a: { value: 0 } }, vertexShader: 'attribute float t; varying float vT; varying vec3 vW, vN, vE; void main(){ vT = t; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vE = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -84,9 +84,10 @@ export class GateView {
     });
   }
   // What does each gate pour into the room it faces? A tiny render out of its partner, averaged.
+  // (Half floats like every other target: a format of its own would make the graphics card prepare every material again.)
   probe(dt) {
     if (!linked()) return; this.probeT -= dt; if (this.probeT > 0) return; this.probeT = 2.5; const r = this.stage.renderer, c = this.probeCam, old = r.getRenderTarget(), vis = this.g.map((g) => g.group.visible), tm = r.toneMapping; this.g.forEach((g) => { g.group.visible = false; });
-    gates.forEach((g, i) => { const o = gates[1 - i]; c.position.copy(o.c).addScaledVector(o.n, 0.1); c.up.copy(o.u); c.lookAt(c.position.clone().add(o.n)); c.updateMatrixWorld(); r.setRenderTarget(this.probeRT); r.clear(); r.render(this.stage.scene, c); r.readRenderTargetPixels(this.probeRT, 0, 0, 16, 16, this.buf); const s = [0, 0, 0]; for (let k = 0; k < 256; k++) for (let j = 0; j < 3; j++) s[j] += Math.min(6, this.buf[k * 4 + j] || 0) / 256; U.uGSpill.value[i].setRGB(...s); });
+    gates.forEach((g, i) => { const o = gates[1 - i]; c.position.copy(o.c).addScaledVector(o.n, 0.1); c.up.copy(o.u); c.lookAt(c.position.clone().add(o.n)); c.updateMatrixWorld(); r.setRenderTarget(this.probeRT); r.clear(); r.render(this.stage.scene, c); r.readRenderTargetPixels(this.probeRT, 0, 0, 16, 16, this.buf); const s = [0, 0, 0]; for (let k = 0; k < 256; k++) for (let j = 0; j < 3; j++) s[j] += Math.min(6, THREE.DataUtils.fromHalfFloat(this.buf[k * 4 + j]) || 0) / 256; U.uGSpill.value[i].setRGB(...s); });
     r.setRenderTarget(old); r.toneMapping = tm; this.g.forEach((g, i) => { g.group.visible = vis[i]; });
   }
   setCam(m, main, plane) {
