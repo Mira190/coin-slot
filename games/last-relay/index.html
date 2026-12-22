@@ -38,6 +38,7 @@ p{margin:0;color:#d3dae0;max-width:42ch}
 #stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px 26px;margin:0}
 #stats dt{color:var(--dim);font-size:14px}#stats dd{margin:0;font:600 34px/1.05 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
 label.s{display:flex;align-items:center;gap:14px;color:var(--dim)}input[type=range]{accent-color:var(--amber);width:200px;height:30px}
+select{font:600 17px/1 "Barlow Condensed",system-ui,sans-serif;color:var(--ink);background:rgba(16,20,25,.8);border:1px solid var(--line);border-radius:3px;min-height:44px;padding:0 12px}
 body.touch .keys.pc,body:not(.touch) .keys.tc{display:none}
 /* HUD */
 #hud{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px rgba(0,0,0,.7)}
@@ -97,9 +98,11 @@ body.touch #tPause{top:calc(16px + var(--st));right:calc(16px + var(--sr));width
 <link rel="modulepreload" href="src/fx.js">
 <link rel="modulepreload" href="src/enemies.js">
 <link rel="modulepreload" href="src/audio.js">
-<link rel="modulepreload" href="src/physics.js">
+<link rel="modulepreload" href="../../arcade/fps/boxes.js">
 <link rel="modulepreload" href="../../arcade/gfx/stage.js">
 <link rel="modulepreload" href="../../arcade/gfx/mirror.js">
+<link rel="modulepreload" href="../../arcade/fps/arena.js">
+<link rel="modulepreload" href="src/arena.js">
 <link rel="modulepreload" href="src/parts.js">
 <link rel="modulepreload" href="src/tank.js">
 <!-- /preload -->
@@ -124,7 +127,7 @@ body.touch #tPause{top:calc(16px + var(--st));right:calc(16px + var(--sr));width
 </div>
 <main id="menu" class="screen" inert>
   <h1>Last<br>Relay</h1>
-  <p>One yard, one mast, four waves. Keep the machines off the relay until the uplink is done.</p>
+  <p>One freight site, one mast, four waves. Keep the machines off the relay until the uplink is done.</p>
   <div class="row"><button class="go" id="start">Hold the yard</button><button data-mute>Sound on</button><a class="btn" href="../../">All games</a></div>
   <dl class="keys pc"><div><dt>Move</dt><dd>W A S D</dd></div><div><dt>Fire, aim</dt><dd>Left, right mouse</dd></div><div><dt>Sprint</dt><dd>Shift</dd></div><div><dt>Reload</dt><dd>R</dd></div><div><dt>Jump, crouch</dt><dd>Space, C</dd></div><div><dt>Pulse</dt><dd>E</dd></div></dl>
   <dl class="keys tc"><div><dt>Left side</dt><dd>Move</dd></div><div><dt>Right side</dt><dd>Look</dd></div></dl>
@@ -134,6 +137,7 @@ body.touch #tPause{top:calc(16px + var(--st));right:calc(16px + var(--sr));width
   <h2>Paused</h2>
   <div class="row"><button class="go" id="resume">Resume</button><button id="restart">Restart</button><button data-mute>Sound on</button><button id="quit">Leave the yard</button></div>
   <label class="s">Look speed <input id="sens" type="range" min="0.3" max="2.5" step="0.05"></label>
+  <label class="s">Graphics <select id="gfx"><option value="auto">Automatic</option><option value="3">High</option><option value="2">Medium</option><option value="1">Low</option><option value="0">Lowest</option></select></label>
 </section>
 <section id="end" class="screen" inert aria-label="Result">
   <h2 id="endT"></h2><p id="endP"></p><dl id="stats"></dl>

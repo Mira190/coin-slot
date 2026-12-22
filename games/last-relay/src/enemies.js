@@ -4,7 +4,7 @@ import { THREE, Batch, pbr, fbm, noise, lerp3, smooth, clamp, brushed } from '..
 import { collector } from './parts.js';
 import { HX, HZ } from './world.js';
 import { buildTank, tankAI, drawTank, tankHit, TRACK } from './tank.js';
-import { rayBoxes, Field } from './physics.js';
+import { rayBoxes, Field } from '../../../arcade/fps/boxes.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), one = V(1, 1, 1);
 const _a = V(), _b = V(), _c = V(), _d = V(), _x = V(), _y = V(), _z = V(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _r = {};
@@ -30,7 +30,7 @@ const L1 = 0.3, L2 = 0.31, HIPS = [[0.17, 0.33], [-0.17, 0.33], [0.17, -0.31], [
 export class Enemies {
   constructor(scene, world, hooks) {
     this.scene = scene; this.solids = world.solids; this.h = hooks; this.dogs = []; this.tanks = []; this.swarm = []; this.wrecks = [];
-    const M = this.M = mats(); this.fp = new Field(this.solids); this.fr = new Field(this.solids).solve(0, 0); this.fw = new Field(this.solids, 0.95).solve(0, 0); this.ft = 0; this.time = 0;
+    const M = this.M = mats(); this.fp = new Field(this.solids, HX, HZ); this.fr = new Field(this.solids, HX, HZ); this.fw = new Field(this.solids, HX, HZ, { pad: 0.95, flat: true }); this.ft = 0; this.time = 0;
     this.flock = { a: 0, dive: 0, c: V(0, 9, -10) };
     const dog = this.dogRig = new Rig(scene, 14);
     dog.part('body', (c) => {
@@ -81,7 +81,7 @@ export class Enemies {
     this.dogs.push({ kind: 'dog', p: V(x, y, z), v: V((bx - x) / T, 0, (bz - z) / T), yaw: Math.atan2(-x, -z), hp: 100, ph: Math.random(), sp: 0, stand: 0.53, air: true, gy: 0, gp: 0, aim: 0, burst: 0, bt: 0, cd: rnd(1, 2.5), rec: 0, hit: 0, stun: 0, strafe: Math.random() < 0.5 ? -1 : 1, rethink: 0, relay: Math.random() < 0.45, st: 0, seed: Math.random() * 9, pitch: 0, roll: 0, lv: V() });
   }
   spawnTank(i) { return TRACK.spawn(this, i); }
-  spawnSwarm(n) { const s = Math.random() < 0.5 ? -1 : 1; this.flock.c.set(s * 14, 13, -22); this.flock.dive = 3.6; for (let i = 0; i < n; i++) this.swarm.push({ kind: 'bug', p: V(s * 14 + rnd(-4, 4), 13 + rnd(-2, 2), -24 + rnd(-5, 5)), v: V(rnd(-2, 2), 0, rnd(2, 5)), hp: 1, dive: 0, seed: Math.random() * 99, q: new THREE.Quaternion() }); }
+  spawnSwarm(n) { const s = Math.random() < 0.5 ? -1 : 1; this.flock.c.set(s * 14, 15, -HZ - 6); this.flock.dive = 3.6; for (let i = 0; i < n; i++) this.swarm.push({ kind: 'bug', p: V(s * 14 + rnd(-4, 4), 15 + rnd(-2, 2), -HZ - 8 + rnd(-5, 5)), v: V(rnd(-2, 2), 0, rnd(2, 5)), hp: 1, dive: 0, seed: Math.random() * 99, q: new THREE.Quaternion() }); }
 
   sees(from, to) { _d.subVectors(to, from); const l = _d.length(); _d.divideScalar(l); return rayBoxes(from, _d, l, this.solids, _r).t >= l - 0.05; }
 
@@ -133,18 +133,20 @@ export class Enemies {
   }
   dogAI(e, dt, t) {
     const { player, sound, fx } = this.h; e.hit *= Math.exp(-dt * 9); e.rec *= Math.exp(-dt * 16);
-    if (e.air) { e.v.y -= 15 * dt; e.p.addScaledVector(e.v, dt); if (e.p.y <= 0) { e.p.y = 0; e.air = false; e.squash = 1; sound.clank(this.h.pan(e.p), e.p.distanceTo(player.p)); for (let i = 0; i < 4; i++) fx.smoke(_a.set(e.p.x + rnd(-0.4, 0.4), 0.15, e.p.z + rnd(-0.4, 0.4)), 0.5, 0.9, 0.3, 0.25, 0x7d8288, 1.8); for (let i = 0; i < 10; i++) fx.sparks.spawn(e.p.x, 0.05, e.p.z, rnd(-3, 3), rnd(0.5, 2), rnd(-3, 3), 0x5a6570, 0.04, 0.4, -9); } return; }
+    if (e.air) { e.v.y -= 15 * dt; e.p.addScaledVector(e.v, dt); const gy = this.fp.h[this.fp.cell(e.p.x, e.p.z)]; if (e.v.y < 0 && e.p.y <= gy) { e.p.y = gy; e.air = false; e.squash = 1; sound.clank(this.h.pan(e.p), e.p.distanceTo(player.p)); for (let i = 0; i < 4; i++) fx.smoke(_a.set(e.p.x + rnd(-0.4, 0.4), 0.15, e.p.z + rnd(-0.4, 0.4)), 0.5, 0.9, 0.3, 0.25, 0x7d8288, 1.8); for (let i = 0; i < 10; i++) fx.sparks.spawn(e.p.x, 0.05, e.p.z, rnd(-3, 3), rnd(0.5, 2), rnd(-3, 3), 0x5a6570, 0.04, 0.4, -9); } return; }
     if (e.stun > 0) { e.stun -= dt; e.sp *= Math.exp(-dt * 8); e.roll = Math.sin(t * 40 + e.seed) * 0.05; if (Math.random() < dt * 14) fx.sparks.spawn(e.p.x + rnd(-0.2, 0.2), e.p.y + 0.6, e.p.z + rnd(-0.3, 0.3), rnd(-2, 2), rnd(1, 3), rnd(-2, 2), 0x70b0ff, 0.05, 0.3, -9); return; }
     const pd = e.p.distanceTo(player.p); if (pd < 7) e.relay = false; const tgt = e.relay ? _x.set(0, 1.1, 0).clone() : player.chest.clone(), muzzle = this.muzzle(e, V()), d = Math.hypot(tgt.x - e.p.x, tgt.z - e.p.z);
     e.rethink -= dt; if (e.rethink < 0) { e.rethink = rnd(0.15, 0.3); e.los = e.relay ? d < 12 : this.sees(muzzle, player.chest); if (Math.random() < 0.15) e.strafe *= -1; }
     // steering
     const busy = e.aim > 0 || e.burst > 0; let want = 0; const f = e.relay ? this.fr : this.fp; _a.set(0, 0, 0);
-    if (!e.los || d > (e.relay ? 9 : 10)) { f.dir(e.p.x, e.p.z, _a); want = pd > 14 ? 4.6 : 3.5; } else if (!busy) { _b.set(tgt.x - e.p.x, 0, tgt.z - e.p.z).normalize(); _a.set(-_b.z * e.strafe, 0, _b.x * e.strafe); if (d < 4) _a.addScaledVector(_b, -0.8); want = 1.7; }
+    if (!e.los || d > (e.relay ? 9 : 10)) { f.dir(e.p.x, e.p.z, _a); want = pd > 22 ? 5.8 : pd > 14 ? 4.6 : 3.5; } else if (!busy) { _b.set(tgt.x - e.p.x, 0, tgt.z - e.p.z).normalize(); _a.set(-_b.z * e.strafe, 0, _b.x * e.strafe); if (d < 4) _a.addScaledVector(_b, -0.8); want = 1.7; }
+    // someone up on a container cannot be seen from its foot: step back until the shot is there
+    if (!e.los && !e.relay && player.p.y - e.p.y > 1.2 && d < 6) e.back = 1.6; if (e.los) e.back = 0; if (e.back > 0) { e.back -= dt; const l = d || 1; _a.set((e.p.x - player.p.x) / l + e.strafe * (e.p.z - player.p.z) / l * 0.5, 0, (e.p.z - player.p.z) / l - e.strafe * (e.p.x - player.p.x) / l * 0.5); want = 4; }
     if (busy) want = 0;
     for (const o of this.dogs) if (o !== e) { const dx = e.p.x - o.p.x, dz = e.p.z - o.p.z, l = Math.hypot(dx, dz); if (l < 1.3 && l > 0.001) { _a.x += dx / l * (1.3 - l) * 1.6; _a.z += dz / l * (1.3 - l) * 1.6; } } _a.y = 0; if (_a.lengthSq() > 0) _a.normalize();
     e.v.x += (_a.x * want - e.v.x) * (1 - Math.exp(-dt * 6)); e.v.z += (_a.z * want - e.v.z) * (1 - Math.exp(-dt * 6)); const ox = e.p.x, oz = e.p.z;
-    const free = (x, z) => !this.fp.block[this.fp.cell(x, z)]; const was = free(ox, oz); e.p.x += e.v.x * dt; if (was && !free(e.p.x, e.p.z)) { e.p.x = ox; e.strafe *= -1; } e.p.z += e.v.z * dt; if (was && !free(e.p.x, e.p.z)) { e.p.z = oz; e.strafe *= -1; }
-    e.sp = Math.hypot(e.p.x - ox, e.p.z - oz) / Math.max(dt, 1e-4);
+    const F = this.fp, c0 = F.cell(ox, oz), free = (x, z) => { const c = F.cell(x, z); return !F.block[c] && Math.abs(F.h[c] - F.h[c0]) < 0.45; }, was = !F.block[c0]; e.p.x += e.v.x * dt; if (was && !free(e.p.x, e.p.z)) { e.p.x = ox; e.strafe *= -1; } e.p.z += e.v.z * dt; if (was && !free(e.p.x, e.p.z)) { e.p.z = oz; e.strafe *= -1; }
+    e.p.y += (F.h[F.cell(e.p.x, e.p.z)] - e.p.y) * (1 - Math.exp(-dt * 11)); e.sp = Math.hypot(e.p.x - ox, e.p.z - oz) / Math.max(dt, 1e-4);
     const face = busy || e.los ? Math.atan2(tgt.x - e.p.x, tgt.z - e.p.z) : Math.atan2(e.v.x, e.v.z); const dy = wrap(face - e.yaw); e.turn = clamp(dy * 5, -3.4, 3.4); e.yaw += e.turn * dt;
     e.lv.set(e.v.x * Math.cos(e.yaw) - e.v.z * Math.sin(e.yaw), 0, e.v.x * Math.sin(e.yaw) + e.v.z * Math.cos(e.yaw));
     const move = e.sp + Math.abs(e.turn) * 0.22; const op = e.ph; e.ph += dt * (move < 0.12 ? 0 : 1.25 + move * 0.42); if (move < 0.12) e.ph = Math.round(e.ph * 2) / 2 + (e.ph - Math.round(e.ph * 2) / 2) * Math.exp(-dt * 10); if (Math.floor(op * 2) !== Math.floor(e.ph * 2)) sound.servo(this.h.pan(e.p), pd);

@@ -1,31 +1,31 @@
 // Last Relay: hold one yard until the uplink finishes. Loop, player, waves and interface.
 import { THREE, Stage, clamp } from '../../../arcade/gfx/kit.js';
-import { buildWorld } from './world.js';
+import { buildWorld, HX, HZ } from './world.js';
 import { buildGun } from './gun.js';
 import { FX } from './fx.js';
 import { Enemies } from './enemies.js';
 import { Sound } from './audio.js';
-import { rayBoxes, moveBody } from './physics.js';
+import { rayBoxes, moveBody } from '../../../arcade/fps/boxes.js';
 
 const $ = (id) => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const touch = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const DMG = { head: 62, legs: 17, armour: 8, side: 13, vent: 42 }, MAG = 30, SPAWNS = [[-12.5, -15.2, 9], [-7.5, -15.2, 9], [7.5, -15.2, 9], [18.9, -5, 10], [18.9, 7, 10], [-18.8, -8, 8], [-18.8, 12, 7]];
+const DMG = { head: 62, legs: 17, armour: 8, side: 13, vent: 42 }, MAG = 30, SPAWNS = [[-27, -27.2, 10.5], [-17, -27.2, 10.5], [9.5, -27.2, 10.5], [24, -25.2, 14], [35, -14, 12], [35, 3, 12], [35, 17, 12], [-18.4, -10.4, 6.8], [-18.4, 0, 6.8], [-35, 20, 9], [-15, 27.3, 4.6], [17, 27.3, 4.6]];
 const WAVES = [
   { name: 'Contact', sub: 'Quadrupeds coming over the roofs', steps: [[0, 'dog', 1], [6, 'dog', 2], [15, 'dog', 2], [25, 'dog', 2]] },
   { name: 'Breaker', sub: 'Shielded in front. Go round and hit the vents.', steps: [[0, 'tank', 1], [20, 'dog', 2], [34, 'swarm', 10]] },
-  { name: 'Swarm', sub: 'Pulse is charged. Let them get close.', steps: [[0, 'swarm', 44], [12, 'dog', 2], [24, 'swarm', 18], [32, 'dog', 2]], charge: true },
+  { name: 'Swarm', sub: 'Power is out. Pulse is charged, let them get close.', steps: [[0, 'swarm', 44], [12, 'dog', 2], [24, 'swarm', 18], [32, 'dog', 2]], charge: true, dark: true },
   { name: 'Last push', sub: 'Everything they have left', steps: [[0, 'dog', 3], [9, 'tank', 1], [22, 'swarm', 34], [36, 'dog', 2], [44, 'swarm', 14]] }
 ];
 
 const canvas = $('gl'), sound = new Sound();
 let stage, world, gun, fx, foes, mode = 'load', G = null, last = 0, shakeA = 0, sens = 1, best = window.Arcade.best();
 try { sens = +localStorage.getItem('last-relay-sens') || 1; } catch (e) { /* private mode */ }
-const pl = { p: V(8, 0, 9), v: V(), h: 1.75, eye: 1.62, yaw: 0.72, pitch: 0.05, ground: true, hp: 100, hurtT: 9, chest: V(), speed: 0, step: 0, kick: 0, kickX: 0, land: 0 };
+const pl = { p: V(8, 0, 9), v: V(), h: 1.75, eye: 1.62, yaw: 0.72, pitch: 0.05, ground: true, hp: 100, hurtT: 9, chest: V(), speed: 0, step: 0, kick: 0, kickX: 0, land: 0, sm: 0 };
 const inp = { keys: {}, fire: false, aim: false, mx: 0, my: 0, jx: 0, jy: 0 }, dirs = [];
 
 function fresh() {
   Object.assign(pl, { hp: 100, hurtT: 9, yaw: 0.72, pitch: 0.05, kick: 0 }); pl.p.set(8, 0, 9); pl.v.set(0, 0, 0);
-  G = { t: 0, wave: -1, wt: 0, step: 0, lull: 3.2, relay: 100, uplink: 0, ammo: MAG, cd: 0, rl: 0, emp: 0.4, score: 0, kills: 0, shots: 0, hits: 0, streak: 0, streakT: 0, over: 0, empT: 9 };
+  G = { t: 0, wave: -1, wt: 0, step: 0, lull: 3.2, relay: 100, uplink: 0, ammo: MAG, cd: 0, rl: 0, emp: 0.4, score: 0, kills: 0, shots: 0, hits: 0, streak: 0, streakT: 0, over: 0, empT: 9 }; world.site.refill(); world.power = 1;
   foes.clear(); dirs.length = 0; gun.state.reload = -1;
 }
 
@@ -67,7 +67,12 @@ function shoot() {
   tmp2.set(1, 0.5, -0.5).applyQuaternion(stage.camera.quaternion).multiplyScalar(2 + Math.random()); fx.shells.spawn(gun.port(tmp).clone(), tmp2.clone().add(pl.v), 0xffffff, 0.019, 2.2);
   const w = rayBoxes(org, fwd, 90, world.solids, ray), h = foes.hitscan(org, fwd, w.t), end = org.clone().addScaledVector(fwd, h ? h.t : w.t); if (Math.random() < 0.6) fx.tracer(mz, end, 0xffd08a, 0.009);
   if (h?.part === 'shield') { G.hits++; foes.shieldHit(h.e, end); sound.shield(hooks.pan(end)); G.bounce = (G.bounce || 0) + 1; if (G.bounce % 14 === 0) say('The shield holds', G.emp >= 1 ? 'Pulse drops it, or get behind the machine.' : 'Get behind the machine and hit the vents.', 2.4); }
+  else if (!h && w.hit?.fuel && !w.hit.fuel.gone) { fx.impact(end, tmp.set(w.nx, w.ny, w.nz).clone(), true); if (--w.hit.fuel.hp <= 0) burst(w.hit.fuel); }
   else if (h) { G.hits++; const dead = foes.damage(h.e, DMG[h.part] ?? 27, fwd.clone()); fx.hit(end, false); sound.clank(hooks.pan(end), h.t); if (!dead) { sound.hitmark(false); mark(false); } } else if (w.hit) fx.impact(end, tmp.set(w.nx, w.ny, w.nz).clone(), !w.hit.ground && Math.abs(w.hit.y1 - w.hit.y0 - 2.6) < 0.01);
+}
+function burst(d) {
+  if (d.gone) return; world.site.blow(d); const p = V(d.x, d.y + 0.6, d.z), l = p.distanceTo(pl.chest); fx.explode(p, 1.5); sound.boom(l, 1.2); hooks.shake(0.6 / (1 + l * 0.1)); foes.blast(p, 5.5, 150); if (l < 4.5) hooks.hurt(45 * (1 - l / 5), p);
+  for (const o of world.site.fuel) if (!o.gone && Math.hypot(o.x - d.x, o.z - d.z) < 4) burst(o);
 }
 function reload() { if (G.rl > 0 || G.ammo === MAG) return; G.rl = 2; sound.reload(); }
 function pulse() { if (G.emp < 1 || G.over) { if (G.emp < 1) sound.dry(); return; } G.emp = 0; G.empT = 0; sound.emp(); shakeA = 0.35; const n = foes.emp(pl.chest, 15); fx.light(pl.chest, 420, 0x6aa8ff, 4); for (let i = 0; i < 90; i++) { const a = Math.random() * 6.3; fx.sparks.spawn(pl.p.x + Math.cos(a), 0.4 + Math.random() * 1.8, pl.p.z + Math.sin(a), Math.cos(a) * 15, Math.random() * 3, Math.sin(a) * 15, 0x7ab4ff, 0.07, 0.7, -2, 1); } if (n > 3) say(n + ' down', 'One pulse', 1.8); }
@@ -84,19 +89,19 @@ function results() {
 // ---- simulation ----
 function waves(dt) {
   if (G.over) return; if (G.lull > 0) { G.lull -= dt; if (G.lull <= 0) { G.wave++; G.wt = 0; G.step = 0; const w = WAVES[G.wave]; if (w.charge) G.emp = 1; say(w.name, w.sub); sound.alarm(); } return; }
-  const w = WAVES[G.wave]; G.wt += dt; while (G.step < w.steps.length && (G.wt >= w.steps[G.step][0] || (foes.alive === 0 && G.wt > (w.steps[G.step - 1]?.[0] ?? -4) + 4))) { const [, k, n] = w.steps[G.step++]; G.wt = Math.max(G.wt, w.steps[G.step - 1][0]); const far = [...SPAWNS].sort((a, b) => Math.hypot(b[0] - pl.p.x, b[1] - pl.p.z) - Math.hypot(a[0] - pl.p.x, a[1] - pl.p.z)).slice(0, 5).sort(() => Math.random() - 0.5); if (k === 'swarm') foes.spawnSwarm(n); else for (let i = 0; i < n; i++) { const s = far[i % far.length]; k === 'dog' ? foes.spawnDog(s[0], s[1], s[2] + i * 1.3) : foes.spawnTank(); } }
+  const w = WAVES[G.wave]; G.wt += dt; while (G.step < w.steps.length && (G.wt >= w.steps[G.step][0] || (foes.alive === 0 && G.wt > (w.steps[G.step - 1]?.[0] ?? -4) + 4))) { const [, k, n] = w.steps[G.step++]; G.wt = Math.max(G.wt, w.steps[G.step - 1][0]); const far = [...SPAWNS].sort((a, b) => Math.hypot(b[0] - pl.p.x, b[1] - pl.p.z) - Math.hypot(a[0] - pl.p.x, a[1] - pl.p.z)).slice(0, 8).sort(() => Math.random() - 0.5); if (k === 'swarm') foes.spawnSwarm(n); else for (let i = 0; i < n; i++) { const s = far[i % far.length]; k === 'dog' ? foes.spawnDog(s[0], s[1], s[2] + i * 1.3) : foes.spawnTank(); } }
   const cap = (G.wave + 1) / WAVES.length * 100; G.uplink = Math.min(cap - (foes.alive || G.step < w.steps.length ? 1.5 : 0), G.uplink + dt * 0.62);
   if (G.step >= w.steps.length && foes.alive === 0) { G.uplink = cap; if (G.wave === WAVES.length - 1) finish(true); else { G.lull = 6; pl.hp = Math.min(100, pl.hp + 40); sound.ping(); say('Yard clear', 'Uplink at ' + Math.round(cap) + '%', 2.6); } }
 }
 function player(dt, t) {
   const k = inp.keys, dead = G.over && !G.win; let x = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + inp.jx, z = (k.KeyS || k.ArrowDown ? 1 : 0) - (k.KeyW || k.ArrowUp ? 1 : 0) + inp.jy; const l = Math.hypot(x, z); if (l > 1) { x /= l; z /= l; } if (dead) x = z = 0;
   const crouch = !!(k.KeyC || k.ControlLeft) || dead, aim = inp.aim && !(G.rl > 0) && !dead, sprint = ((k.ShiftLeft || k.ShiftRight) || (touch && inp.jy < -0.95)) && z < -0.5 && !crouch && !aim && !inp.fire, sp = (crouch ? 2.2 : sprint ? 6.7 : 4.3) * (aim ? 0.6 : 1), c = Math.cos(pl.yaw), s = Math.sin(pl.yaw), a = 1 - Math.exp(-dt * (pl.ground ? 12 : 2.5));
-  pl.v.x += ((x * c + z * s) * sp - pl.v.x) * a; pl.v.z += ((z * c - x * s) * sp - pl.v.z) * a; pl.v.y -= 15 * dt; if ((k.Space || inp.jump) && pl.ground && !dead) { pl.v.y = 5; pl.ground = false; } inp.jump = false; pl.h = crouch ? 1.15 : 1.75; const imp = pl.v.y; moveBody(pl, dt, world.solids); if (pl.landed > 2) { pl.land = Math.min(0.16, pl.landed * 0.02); sound.step(2.5); pl.landed = 0; } void imp;
+  pl.v.x += ((x * c + z * s) * sp - pl.v.x) * a; pl.v.z += ((z * c - x * s) * sp - pl.v.z) * a; pl.v.y -= 15 * dt; if ((k.Space || inp.jump) && pl.ground && !dead) { pl.v.y = 5; pl.ground = false; } inp.jump = false; pl.h = crouch ? 1.15 : 1.75; const imp = pl.v.y, fy = pl.p.y, was = pl.ground; moveBody(pl, dt, world.solids, HX, HZ); if (was && pl.ground) pl.sm = clamp(pl.sm + pl.p.y - fy, -0.5, 0.5); pl.sm *= Math.exp(-dt * 13); if (pl.landed > 2) { pl.land = Math.min(0.16, pl.landed * 0.02); sound.step(2.5); pl.landed = 0; } void imp;
   pl.speed = Math.hypot(pl.v.x, pl.v.z); if (pl.ground) { pl.step += pl.speed * dt; if (pl.step > (sprint ? 2.5 : 1.9)) { pl.step = 0; sound.step(pl.speed / 4); } }
   const zoom = 1 - gun.state.aim * 0.42, m = 0.00215 * sens * zoom; pl.yaw -= inp.mx * m; pl.pitch = clamp(pl.pitch - inp.my * m, -1.45, 1.45);
   const rec = 1 - Math.exp(-dt * 9), up = pl.kick * rec; pl.pitch += up * 0.62; pl.kick -= up; const kx = pl.kickX * rec; pl.yaw += kx; pl.kickX -= kx;
   pl.land *= Math.exp(-dt * 8); const eye = dead ? 0.35 : crouch ? 1.05 : 1.62; pl.eye += (eye - pl.eye) * (1 - Math.exp(-dt * (dead ? 4 : 11)));
-  const cam = stage.camera, b = still ? 0 : clamp(pl.speed / 5) * (1 - gun.state.aim * 0.7), ph = gun.state.bob; cam.position.set(pl.p.x + Math.cos(ph) * 0.014 * b * c, pl.p.y + pl.eye - pl.land + Math.abs(Math.sin(ph)) * 0.026 * b, pl.p.z - Math.cos(ph) * 0.014 * b * s);
+  const cam = stage.camera, b = still ? 0 : clamp(pl.speed / 5) * (1 - gun.state.aim * 0.7), ph = gun.state.bob; cam.position.set(pl.p.x + Math.cos(ph) * 0.014 * b * c, pl.p.y + pl.eye - pl.land - pl.sm + Math.abs(Math.sin(ph)) * 0.026 * b, pl.p.z - Math.cos(ph) * 0.014 * b * s);
   shakeA *= Math.exp(-dt * 6); const q = still ? shakeA * 0.25 : shakeA; cam.rotation.set(pl.pitch + Math.sin(t * 83) * q * 0.05, pl.yaw + Math.sin(t * 71 + 1) * q * 0.05, Math.sin(t * 57) * q * 0.04 - x * 0.008 * b + (dead ? Math.min(0.5, G.over * 0.7) : 0), 'YXZ');
   const fov = (touch && innerWidth < innerHeight ? 88 : 74) + (sprint ? 5 : 0) - gun.state.aim * 25; if (Math.abs(cam.fov - fov) > 0.02) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 14)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
   pl.chest.set(pl.p.x, pl.p.y + pl.eye - 0.35, pl.p.z); cam.getWorldDirection(fwd); const near = rayBoxes(cam.position, fwd, 1.2, world.solids, ray).t;
@@ -106,6 +111,7 @@ function player(dt, t) {
   pl.hurtT += dt; if (pl.hurtT > 4.5 && pl.hp < 100) pl.hp = Math.min(100, pl.hp + dt * 16); G.streakT -= dt;
 }
 function tick(dt, t) {
+  const dark = !G.over && G.wave >= 0 && G.lull <= 0 && WAVES[G.wave].dark; world.power += ((dark ? 0 : 1) - world.power) * (1 - Math.exp(-dt * (dark ? 5 : 2)));
   G.t += dt; waves(dt); player(dt, t); foes.update(dt, t); G.empT += dt; stage.flash(G.empT < 0.3 ? (0.3 - G.empT) * 1.1 : 0);
   markT -= dt; if (markT <= 0) style('hit', 'opacity', '0'); sayT -= dt; if (sayT <= 0) $('say').classList.remove('on');
   const box = $('dirs'); while (box.children.length < 4) box.append(document.createElement('i')); [...box.children].forEach((el, i) => { const d = dirs[i]; if (!d) { el.style.opacity = 0; return; } d.t -= dt; const a = Math.atan2(d.x - pl.p.x, -(d.z - pl.p.z)) + pl.yaw; el.style.opacity = clamp(d.t); el.style.transform = `rotate(${a}rad)`; }); while (dirs.length && dirs[0].t <= 0) dirs.shift();
@@ -114,6 +120,7 @@ function tick(dt, t) {
 }
 let scr = 0;
 function draw(dt, t) {
+  world.moving = foes.alive > 0 || foes.wrecks.length > 0;
   world.update(dt, t); fx.update(dt, t, stage.camera, stage.h * stage.renderer.getPixelRatio()); foes.draw(t); scr -= dt; if (scr <= 0) { scr = 0.2; relayScreen(t); }
   fx.rain.geometry.setDrawRange(0, [4000, 8000, 15200, 15200][stage.tier]); world.mirror.update(); stage.render(dt);
 }
@@ -151,12 +158,14 @@ function touchControls() {
 
 async function boot() {
   const wait = () => Arcade.paint(); await wait();
-  stage = new Stage(canvas, { fov: 74, near: 0.03, far: 260, exposure: 1.3, aoRadius: 0.7, bloom: { strength: 0.32, radius: 0.6, threshold: 1.2 }, lens: { vignette: 0.34, grain: 0.028, fringe: 0.0011 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
+  stage = new Stage(canvas, { fov: 74, near: 0.03, far: 260, pixels: [8e5, 1.15e6, 1.5e6, 2.1e6], aoScale: 0.5, pace: 'last-relay-step', exposure: 1.3, aoRadius: 0.7, bloom: { strength: 0.32, radius: 0.6, threshold: 1.2 }, lens: { vignette: 0.34, grain: 0.028, fringe: 0.0011 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
   world = buildWorld(stage); $('loadT').textContent = 'Arming the machines'; await wait(); gun = buildGun(); stage.scene.add(stage.camera); stage.camera.add(gun.root); fx = new FX(stage.scene); foes = new Enemies(stage.scene, world, Object.assign(hooks, { fx, sound })); world.mirror.hide.push(gun.root, fx.rain); world.onThunder = () => sound.thunder();
   const fit = () => stage.resize(innerWidth, innerHeight); addEventListener('resize', fit); fit(); $('loadT').textContent = 'Warming up'; await wait();
   await stage.warm(); idle(0, 0); gun.root.visible = true; draw(0.016, 0); fresh(); if (touch) touchControls(); $('sens').value = sens; $('sens').addEventListener('input', (e) => { sens = +e.target.value; try { localStorage.setItem('last-relay-sens', sens); } catch (err) { /* private mode */ } });
+  let gfx = 'auto'; try { gfx = localStorage.getItem('last-relay-gfx') || 'auto'; } catch (e) { /* private mode */ } const asked = new URLSearchParams(location.search).has('q'); if (!asked) { $('gfx').value = gfx; if ($('gfx').value !== 'auto') stage.choose(+$('gfx').value); }
+  $('gfx').onchange = (e) => { const v = e.target.value; stage.choose(v === 'auto' ? null : +v); try { localStorage.setItem('last-relay-gfx', v); } catch (err) { /* private mode */ } };
   $('start').onclick = play; $('again').onclick = play; $('resume').onclick = resume; $('restart').onclick = play; $('quit').onclick = menu; $('toMenu').onclick = menu; for (const b of document.querySelectorAll('[data-mute]')) { b.onclick = mute; b.textContent = sound.muted ? 'Sound off' : 'Sound on'; }
   menu(); requestAnimationFrame(frame);
-  window.__debug = { pl, inp, foes, fx, stage, world, gun, sound, WAVES, get G() { return G; }, get mode() { return mode; }, play, pause, finish, pulse, reload, shoot, manual(v) { manual = v; }, step(n = 1, dt = 1 / 60) { manual = true; for (let i = 0; i < n; i++) { this.t = (this.t || 100) + dt; if (mode === 'play') tick(dt, this.t); } }, render() { draw(1 / 60, this.t || 100); }, view(p, l, fov = 50) { const c = stage.camera; gun.root.visible = false; c.position.set(...p); c.lookAt(...l); c.fov = fov; c.updateProjectionMatrix(); this.render(); gun.root.visible = true; } };
+  window.__debug = { pl, inp, foes, fx, stage, world, gun, sound, WAVES, SPAWNS, get G() { return G; }, get mode() { return mode; }, play, pause, finish, pulse, reload, shoot, manual(v) { manual = v; }, step(n = 1, dt = 1 / 60) { manual = true; for (let i = 0; i < n; i++) { this.t = (this.t || 100) + dt; if (mode === 'play') tick(dt, this.t); } }, render() { draw(1 / 60, this.t || 100); }, view(p, l, fov = 50) { const c = stage.camera; gun.root.visible = false; c.position.set(...p); c.lookAt(...l); c.fov = fov; c.updateProjectionMatrix(); this.render(); gun.root.visible = true; } };
 }
 boot().catch((e) => { console.error(e); Arcade.fail('This game needs WebGL 2. Try a recent browser with hardware acceleration on.'); });

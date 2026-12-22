@@ -1,4 +1,5 @@
 // Rain, tracers, bullet holes, smoke, explosions and the few dynamic lights they share.
+import { covered, RAIN_GLSL } from './arena.js';
 import { THREE, fbm, clamp, Batch, trs, Debris, Sparks, glow } from '../../../arcade/gfx/kit.js';
 const _c = new THREE.Color(), V = (x, y, z) => new THREE.Vector3(x, y, z), _v = V(0, 0, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), Z = V(0, 0, 1), one = V(1, 1, 1);
 
@@ -25,10 +26,10 @@ export class FX {
     const n = 7600, p = new Float32Array(n * 6), e = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const a = Math.random() * 26, b = Math.random() * 13, h = Math.random() * 26; p.set([a, b, h, a, b, h], i * 6); e[i * 2 + 1] = 1; }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(p, 3)); rg.setAttribute('e', new THREE.BufferAttribute(e, 1));
     this.rainM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, c: { value: V(0, 0, 0) } },
-      vertexShader: 'attribute float e; uniform float t; uniform vec3 c; varying float a; void main(){ vec3 s = vec3(26.0, 13.0, 26.0), p = position; float sp = 0.85 + 0.3 * fract(p.x * 7.3); p.y -= t * 13.0 * sp; p.x += t * 1.4; p = mod(p - c, s) - s * 0.5 + c; p += vec3(-0.026, 0.25, 0.0) * e * sp; vec4 m = viewMatrix * vec4(p, 1.0); a = (1.0 - e * 0.8) * smoothstep(13.0, 5.0, -m.z) * smoothstep(0.4, 1.6, -m.z) * step(0.0, p.y); gl_Position = projectionMatrix * m; }',
+      vertexShader: 'attribute float e; uniform float t; uniform vec3 c; varying float a; ' + RAIN_GLSL + ' void main(){ vec3 s = vec3(26.0, 13.0, 26.0), p = position; float sp = 0.85 + 0.3 * fract(p.x * 7.3); p.y -= t * 13.0 * sp; p.x += t * 1.4; p = mod(p - c, s) - s * 0.5 + c; p += vec3(-0.026, 0.25, 0.0) * e * sp; vec4 m = viewMatrix * vec4(p, 1.0); a = (1.0 - e * 0.8) * smoothstep(13.0, 5.0, -m.z) * smoothstep(0.4, 1.6, -m.z) * step(0.0, p.y) * open(p); gl_Position = projectionMatrix * m; }',
       fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(vec3(0.36, 0.41, 0.48) * a * 0.24, 1.0); }' });
     this.rain = new THREE.LineSegments(rg, this.rainM); this.rain.frustumCulled = false; scene.add(this.rain);
-    this.columns = [V(24, 9, -24), V(-26, 8, 18)]; this.ct = 0;
+    this.columns = [V(44, 12, -46), V(-50, 10, 34)]; this.ct = 0;
   }
   light(p, power, color = 0xffb060, decay = 14) { const o = this.lights[this.li++ % 2]; o.l.position.copy(p); o.l.color.set(color); o.k = power * this.near(p, 3); o.d = decay; }
   // things that go off in the player's face are toned down: bloom would hide the whole screen
@@ -54,7 +55,7 @@ export class FX {
     for (const o of this.smokeP) if (o.s.visible) { o.t -= dt; if (o.t <= 0) { o.s.visible = false; continue; } const k = o.t / o.life; o.s.position.addScaledVector(o.v, dt); o.s.scale.multiplyScalar(1 + o.g * dt * k); o.s.material.opacity = o.a * Math.min(1, k * 1.4) * Math.min(1, (1 - k) * 9 + 0.15); o.s.material.rotation += dt * 0.15; }
     for (const o of this.lights) { o.k *= Math.exp(-dt * o.d); o.l.intensity = o.k; }
     for (const o of this.fire) if (o.s.visible) { o.t -= dt; if (o.t <= 0) o.s.visible = false; else { const k = o.t / o.life, w = (1.35 - k * 0.75) * 2.9 * o.k; o.s.scale.setScalar(w); o.s.position.y = Math.max(o.y, w * 0.34) + (1 - k) * 0.5 * o.k; o.s.material.rotation += dt * 0.9; o.s.material.color.setScalar(1.7 * k); } }
-    for (let i = 0; i < 3; i++) if (Math.random() < dt * 22) { const x = cam.position.x + (Math.random() - 0.5) * 14, z = cam.position.z + (Math.random() - 0.5) * 14; this.sparks.spawn(x, 0.02, z, (Math.random() - 0.5) * 0.7, 1, (Math.random() - 0.5) * 0.7, 0x39424c, 0.03, 0.18, -7); }
+    for (let i = 0; i < 3; i++) if (Math.random() < dt * 22) { const x = cam.position.x + (Math.random() - 0.5) * 14, z = cam.position.z + (Math.random() - 0.5) * 14; if (covered(x, 0, z)) continue; this.sparks.spawn(x, 0.02, z, (Math.random() - 0.5) * 0.7, 1, (Math.random() - 0.5) * 0.7, 0x39424c, 0.03, 0.18, -7); }
     this.rainM.uniforms.t.value = t; this.rainM.uniforms.c.value.copy(cam.position);
     this.sparks.update(dt, h); this.chips.update(dt); this.metal.update(dt); this.shells.update(dt);
   }

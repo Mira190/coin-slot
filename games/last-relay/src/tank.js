@@ -2,13 +2,13 @@
 // An energy shield covers the front 110 degrees; the radiator on its back is open.
 // Local axes: +z forward, +x left, y up, origin on the ground between the tracks.
 import { THREE, clamp, smooth, rng } from '../../../arcade/gfx/kit.js';
-import { rayBoxes } from './physics.js';
+import { rayBoxes } from '../../../arcade/fps/boxes.js';
 import { HX, HZ } from './world.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), one = V(1, 1, 1), UP = V(0, 1, 0), _a = V(), _b = V(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _c = new THREE.Color();
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), rnd = (a, b) => a + Math.random() * (b - a);
 const HP = 780, SR = 1.8, SA = 0.96, TX = 0.6, WR = 0.27, WZ = 0.72, LOOP = 4 * WZ + 2 * Math.PI * WR, LINKS = 38;
-const DOORS = [[-12.5, -HZ + 0.34, 0], [7.5, -HZ + 0.34, 0], [HX - 0.34, -6, -Math.PI / 2]];
+const DOORS = [[-22, -HZ + 0.34, 0], [13, -HZ + 0.34, 0], [HX - 0.34, 9, -Math.PI / 2]];
 const ARC = 0.95;   // turret traverse to each side
 
 export function buildTank(E, scene, M, Rig) {
@@ -98,7 +98,7 @@ export function tankAI(E, e, dt, t) {
   if (e.enter > 0) { e.enter -= dt; e.sp = 1.05; e.p.addScaledVector(e.f, dt * e.sp); e.tl += dt * e.sp; e.tr += dt * e.sp; return false; }
   // steering: the relay is the job; a hit makes it turn on the player for a moment, then it goes back
   const eye = _a.set(e.p.x, 1.45, e.p.z).clone(), seeP = E.sees(eye, player.chest), chase = seeP && e.mad > 0 && pd < 11, rd = Math.hypot(e.p.x, e.p.z), dir = V(); let go = 0;
-  if (chase) { dir.set(player.p.x - e.p.x, 0, player.p.z - e.p.z).normalize(); go = pd > 4 ? 0.6 : 0; } else if (rd > 6.2 || !E.sees(eye, _b.set(0, 2.2, 0))) { E.fw.dir(e.p.x, e.p.z, dir); go = 0.95; } else dir.set(-e.p.x, 0, -e.p.z).normalize();
+  if (chase) { dir.set(player.p.x - e.p.x, 0, player.p.z - e.p.z).normalize(); go = pd > 4 ? 0.6 : 0; } else if (rd > 6.2 || !E.sees(eye, _b.set(0, 2.2, 0))) { E.fw.dir(e.p.x, e.p.z, dir); go = rd > 13 ? 2.5 : 0.95; } else dir.set(-e.p.x, 0, -e.p.z).normalize();
   if (dir.lengthSq() < 0.01) dir.set(-e.p.x, 0, -e.p.z).normalize(); const dy = wrap(Math.atan2(dir.x, dir.z) - e.yaw); if (e.aim > 0) go = 0; const tw = clamp(dy * 2, -0.62, 0.62) * (e.aim > 0 ? 0.35 : 1); e.turn += (tw - e.turn) * (1 - Math.exp(-dt * 5)); e.yaw += e.turn * dt; e.sp += (go * clamp(1.25 - Math.abs(dy) * 1.6) - e.sp) * (1 - Math.exp(-dt * 2.5));
   const free = (x, z) => !E.fw.block[E.fw.cell(x, z)], ox = e.p.x, oz = e.p.z, was = free(ox, oz); e.p.x += Math.sin(e.yaw) * e.sp * dt; if (was && !free(e.p.x, e.p.z)) e.p.x = ox; e.p.z += Math.cos(e.yaw) * e.sp * dt; if (was && !free(e.p.x, e.p.z)) e.p.z = oz;
   e.tl += (e.sp + e.turn * TX) * dt; e.tr += (e.sp - e.turn * TX) * dt;

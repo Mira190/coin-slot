@@ -79,6 +79,7 @@ const LensShader = {
 
 // AO must ignore glows, water, glass and sky: they aren't solid.
 class SolidGTAOPass extends GTAOPass {
+  setSize(w, h) { const k = this.scale || 1; super.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))); }
   _overrideVisibility() {
     const cache = this._visibilityCache;
     this.scene.traverse((o) => {
@@ -97,6 +98,9 @@ const TIERS = [
   { pr: 2, ao: true, dof: true, msaa: 4 }
 ];
 
+// With `pace`, quality follows these steps instead of whole tiers: resolution gives way before effects do.
+const PACE = [[3, 1], [3, 0.74], [2, 0.74], [1, 0.8], [1, 0.56], [0, 0.7], [0, 0.45]], SLOW = 1 / 53;
+
 export class Stage {
   constructor(canvas, o = {}) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -108,10 +112,13 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(o.fov ?? 35, 1, o.near ?? 0.1, o.far ?? 200);
     this.w = this.h = 1; this.time = 0;
     this.useAO = o.ao !== false; this.useDof = !!o.dof;
+    // optional, for heavy scenes: `pixels` caps how many are drawn per tier whatever the screen, `aoScale`
+    // works out ambient occlusion at a lower resolution, `pace` names a key to remember the quality step under
+    this.pixels = o.pixels; this.pace = o.pace; this.res = 1; this.step = 0;
 
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     const c = this.composer = new EffectComposer(r, target);
-    this.ao = new SolidGTAOPass(this.scene, this.camera, 4, 4);
+    this.ao = new SolidGTAOPass(this.scene, this.camera, 4, 4); this.ao.scale = o.aoScale;
     this.ao.updateGtaoMaterial({ radius: o.aoRadius ?? 0.6, distanceExponent: 1.4, thickness: 1, scale: 1.15, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
     this.ao.blendIntensity = o.aoIntensity ?? 0.9;
@@ -131,12 +138,13 @@ export class Stage {
     const q = new URLSearchParams(location.search).get('q');
     this.locked = q !== null && TIERS[+q] !== undefined;
     this.tier = this.locked ? +q : matchMedia('(pointer: coarse)').matches ? 1 : 3;
+    if (this.pace && !this.locked) { let k = matchMedia('(pointer: coarse)').matches ? 3 : 0; try { const v = localStorage.getItem(this.pace); if (v !== null) k = Math.max(0, Math.min(PACE.length - 1, +v - 1 || 0)); } catch (e) { /* private mode */ } this.setStep(k); }   // one better than last time: it may have been a bad moment
     this._dts = new Float32Array(50); this._n = -30;                        // the first frames compile shaders; don't judge them
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (o.onLost) o.onLost(); else window.Arcade?.fail?.('The graphics context was lost.'); });
   }
   resize(w, h) {
     if (w) { this.w = w; this.h = h; }
-    const t = TIERS[this.tier], pr = Math.min(devicePixelRatio || 1, t.pr);
+    const t = TIERS[this.tier], pr = Math.min(devicePixelRatio || 1, t.pr, this.pixels ? Math.sqrt(this.pixels[this.tier] / (this.w * this.h)) : 9) * Math.sqrt(this.res);
     this.renderer.setPixelRatio(pr); this.renderer.setSize(this.w, this.h, false);
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== t.msaa) { rt.samples = t.msaa; rt.dispose(); }
     this.composer.setPixelRatio(pr); this.composer.setSize(this.w, this.h);
@@ -144,8 +152,26 @@ export class Stage {
     this.dof.enabled = this.useDof && t.dof && t.ao;     // depth of field reads the AO pass's depth buffer
     this.camera.aspect = this.w / this.h; this.camera.updateProjectionMatrix();
   }
+  setStep(k) { this.step = k; [this.tier, this.res] = PACE[k]; }
+  // The player's own choice: a tier, or null to go back to following the frame rate.
+  choose(tier) { this.locked = tier !== null; this.res = 1; if (this.locked) this.tier = tier; else { this.setStep(0); this._base = this._held = 0; } this._n = -20; this.resize(); }
+  // Lower one step at a time while frames are slow. Two steps that change nothing mean the picture is not what
+  // holds the frame rate back (a 50 Hz screen, a power saver, a busy machine), so they are taken back.
+  follow(dt) {
+    if (dt > 1) return;                                  // the tab was away
+    if (++this._n <= 0) { this._wait = (this._wait || 0) + dt; if (this._wait > 1.5) this._n = 0; return; } this._wait = 0;
+    if (this._n === 1) this._sum = 0; this._sum += dt; this._dts[this._n - 1] = dt; if (this._n < 36 && (this._n < 9 || this._sum < 1)) return;   // about a second, however slow
+    const n = this._n, typical = this._dts.slice(0, n).sort()[n >> 1]; this._n = 0;
+    if (this._held && typical < this._held * 1.25) return; this._held = 0;
+    if (this._base && typical > this._base * 0.93) { if (++this._idle >= 2) { this.setStep(this._from); this._held = typical; this._base = 0; this._n = -20; this.save(); this.resize(); return; } }
+    else { this._base = typical; this._from = this.step; this._idle = 0; }
+    if (typical > SLOW && this.step < PACE.length - 1) { this.setStep(Math.min(PACE.length - 1, this.step + (typical > 1 / 26 ? 2 : 1))); this._n = -4; this.save(); this.resize(); } else this._base = 0;
+  }
+  save() { try { localStorage.setItem(this.pace, this.step); } catch (e) { /* private mode */ } }
   // Steps down when frames are slow; never back up, so it can't oscillate.
   adapt(dt) {
+    // by the real clock: games cap the time step they pass, which would hide how slow a slow machine is
+    if (this.pace && !this.locked) { const now = performance.now(), real = (now - (this._at || now)) / 1000; this._at = now; if (dt > 0 && real > 0) this.follow(real); return; }
     if (this.locked || this.tier === 0 || dt > 0.25) return;
     if (++this._n <= 0) return;
     this._dts[this._n - 1] = dt;
