@@ -1,0 +1,104 @@
+// Three weapons, modelled from side profiles. Muzzle points to -z, units are metres, bore at y = 0.
+// The same geometry is held by the soldiers and by the player.
+import { THREE, RoundedBoxGeometry, noise, fbm, pbr, lerp3, smooth } from '../../../arcade/gfx/kit.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lit } from './mats.js';
+import { uvBox } from './parts.js';
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+export const ARMS = [
+  { id: 'corvid', name: 'Corvid 5', kind: 'Carbine', cap: 30, rate: 0.082, dmg: 25, head: 2.2, near: 22, far: 46, low: 0.62, spread: 0.0135, ads: 0.0016, adsFov: 0.62, reload: 1.95, kick: 0.0098, auto: true, range: 'Any distance' },
+  { id: 'harrow', name: 'Harrow 12', kind: 'Pump shotgun', cap: 6, rate: 0.82, dmg: 13, pellets: 9, head: 1.4, near: 7, far: 20, low: 0.18, spread: 0.034, ads: 0.026, adsFov: 0.8, reload: 2.5, kick: 0.05, range: 'Close' },
+  { id: 'longreach', name: 'Longreach', kind: 'Scoped rifle', cap: 8, rate: 0.46, dmg: 62, head: 2.4, near: 60, far: 90, low: 0.9, spread: 0.034, ads: 0.0004, adsFov: 0.24, reload: 2.35, kick: 0.036, scope: true, range: 'Long lanes' }
+];
+
+class Kit {
+  constructor(lite) { this.b = new Map(); this.lite = lite; }
+  add(g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { g = g.index ? g.toNonIndexed() : g; for (const a of Object.keys(g.attributes)) if (!['position', 'normal'].includes(a)) g.deleteAttribute(a); uvBox(g, 5, (this.b.size * 7 + g.attributes.position.count) * 0.137 % 1); g.applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(1, 1, 1))); if (!this.b.has(m)) this.b.set(m, []); this.b.get(m).push(g); return this; }
+  box(w, h, d, m, x, y, z, r = 0.002, rx = 0, ry = 0, rz = 0) { if (this.lite) return w * h * d < 1.2e-6 ? this : this.add(new THREE.BoxGeometry(w, h, d), m, x, y, z, rx, ry, rz); return this.add(new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.1, h / 2.1, d / 2.1)), m, x, y, z, rx, ry, rz); }
+  tz(r, l, m, x, y, z, seg = 28, r2 = r) { return this.add(new THREE.CylinderGeometry(r2, r, l, this.lite ? 10 : seg), m, x, y, z, -Math.PI / 2); }
+  tx(r, l, m, x, y, z, seg = 18) { return this.add(new THREE.CylinderGeometry(r, r, l, seg), m, x, y, z, 0, 0, Math.PI / 2); }
+  ty(r, l, m, x, y, z, seg = 18, r2 = r) { return this.add(new THREE.CylinderGeometry(r2, r, l, seg), m, x, y, z); }
+  tube(r, ri, l, m, x, y, z, seg = 32) { const s = new THREE.Shape(); s.absarc(0, 0, r, 0, Math.PI * 2); const h = new THREE.Path(); h.absarc(0, 0, ri, 0, Math.PI * 2); s.holes.push(h); return this.add(new THREE.ExtrudeGeometry(s, { depth: l, bevelEnabled: true, bevelSize: 0.0008, bevelThickness: 0.0008, bevelSegments: 1, curveSegments: this.lite ? 10 : seg }), m, x, y, z); }
+  // side profile [z, y] given a width; curves with 4 numbers are quadratic
+  prof(pts, w, m, x = 0, bev = 0.003, holes = []) { const path = (P, S) => { P.forEach((p, i) => (i === 0 ? S.moveTo(p[0], p[1]) : p.length === 4 ? S.quadraticCurveTo(p[0], p[1], p[2], p[3]) : S.lineTo(p[0], p[1]))); S.closePath(); return S; }; const s = path(pts, new THREE.Shape()); for (const h of holes) s.holes.push(path(h, new THREE.Path())); const g = new THREE.ExtrudeGeometry(s, { depth: w - bev * 2, bevelEnabled: true, bevelSize: bev, bevelThickness: bev, bevelSegments: this.lite ? 1 : 2, curveSegments: this.lite ? 3 : 8 }); g.translate(0, 0, -(w - bev * 2) / 2); g.applyMatrix4(new THREE.Matrix4().makeBasis(V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0))); return this.add(g, m, x); }
+  out() { return [...this.b].map(([m, l]) => [m, mergeGeometries(l)]); }
+}
+
+export function gunMaterials() {
+  const metal = (a, hi, s, r0, m, k = 0.8) => { const t = pbr({ size: 256, bump: 0.16, height: (u, v) => noise(u, v, 128, s) * 0.35 + fbm(u, v, 5, 2, s) * 0.2, color: (u, v) => { const w = smooth(0.62, 0.86, fbm(u, v, 7, 5, s + 2)) * k + (noise(u, v, 5, s + 9, 110) > 0.93 ? 0.3 : 0); return lerp3(a.map((c) => c * (0.82 + 0.36 * fbm(u, v, 5, 4, s))), hi, w); }, rough: (u, v) => r0 + fbm(u, v, 11, 4, s + 4) * 0.26 }); return lit(new THREE.MeshStandardMaterial({ ...t, metalness: m, roughness: 1 })); };
+  const wood = pbr({ size: 256, bump: 0.35, height: (u, v) => fbm(u, v, 30, 3, 6, 2) * 0.6, color: (u, v) => { const g = fbm(u + (fbm(u, v, 3, 2, 4) - 0.5) * 0.1, v, 22, 4, 6, 2); return lerp3([0.15, 0.06, 0.028], [0.46, 0.24, 0.115], g); }, rough: (u, v) => 0.36 + fbm(u, v, 20, 3, 5) * 0.2 });
+  return { alu: metal([0.29, 0.3, 0.315], [0.58, 0.57, 0.55], 3, 0.36, 0.5), steel: metal([0.36, 0.36, 0.37], [0.68, 0.66, 0.62], 5, 0.26, 0.85), poly: metal([0.25, 0.255, 0.25], [0.36, 0.355, 0.34], 8, 0.52, 0.02, 0.5), tan: metal([0.5, 0.42, 0.3], [0.62, 0.55, 0.43], 12, 0.55, 0.02, 0.5), wood: lit(new THREE.MeshPhysicalMaterial({ ...wood, roughness: 1, clearcoat: 0.35, clearcoatRoughness: 0.3 })), black: lit(new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.6 })), shell: lit(new THREE.MeshStandardMaterial({ color: 0x9c1d12, roughness: 0.42 })), brass: lit(new THREE.MeshStandardMaterial({ color: 0xc89a45, roughness: 0.28, metalness: 1 })), glass: lit(new THREE.MeshPhysicalMaterial({ color: 0x140a1c, roughness: 0.04, clearcoat: 1 })) };
+}
+
+const rail = (c, m, y, z0, z1) => { const n = Math.round((z1 - z0) / 0.01); c.box(0.0155, 0.006, z1 - z0, m, 0, y - 0.0035, (z0 + z1) / 2, 0.001); for (let i = 0; i < n; i++) c.box(0.0212, 0.0044, 0.0054, m, 0, y + 0.0015, z0 + (i + 0.5) * 0.01, 0.0009); };
+const grip = (c, m, z, y, pad, k = 1) => { c.prof([[z - 0.018, y], [z + 0.026, y], [z + 0.031, y - 0.02, z + 0.034, y - 0.036], [z + 0.052, y - 0.094 * k], [z + 0.047, y - 0.102 * k, z + 0.04, y - 0.102 * k], [z + 0.015, y - 0.099 * k], [z + 0.011, y - 0.075, z + 0.001, y - 0.05], [z - 0.003, y - 0.03, z - 0.018, y - 0.014]], 0.0285, m, 0, 0.007); for (let i = 0; i < 9; i++) for (const s of [-1, 1]) c.box(0.0012, 0.0016, 0.026, pad, s * 0.0144, y - 0.034 - i * 0.0065, z + 0.0185 + i * 0.0024, 0.0004, 0.05); };
+const trigger = (c, m, st, z, y) => { c.prof([[z - 0.029, y], [z - 0.0265, y], [z - 0.0265, y - 0.019, z - 0.019, y - 0.0235], [z + 0.014, y - 0.0255], [z + 0.0225, y - 0.024, z + 0.0245, y - 0.012], [z + 0.027, y - 0.012], [z + 0.026, y - 0.0285, z + 0.013, y - 0.0285], [z - 0.02, y - 0.0265], [z - 0.0295, y - 0.022, z - 0.029, y]], 0.0085, m, 0, 0.0012); c.prof([[z + 0.001, y], [z + 0.008, y], [z + 0.0045, y - 0.01, z - 0.0015, y - 0.0205], [z - 0.004, y - 0.0195], [z + 0.0005, y - 0.01, z + 0.001, y]], 0.0062, st, 0, 0.001); };
+const pins = (c, m, w, l) => { for (const [z, y, r = 0.0034] of l) { c.tx(r, w, m, 0, y, z, 14); c.tx(r * 0.45, w + 0.0006, m, 0, y, z, 6); } };
+
+function corvid(M, lite) {
+  const c = new Kit(lite), bolt = new Kit(lite), mag = new Kit(lite), { alu, steel, poly, black } = M;
+  // upper and lower receiver
+  c.prof([[-0.112, -0.013], [-0.112, 0.022], [-0.108, 0.027], [0.088, 0.027], [0.094, 0.02], [0.094, -0.004], [0.086, -0.013]], 0.0365, alu, 0, 0.004); c.prof([[-0.108, -0.013], [-0.106, -0.056], [-0.1, -0.061], [-0.034, -0.061], [-0.029, -0.054], [-0.024, -0.037, -0.014, -0.035], [0.052, -0.036], [0.082, -0.022], [0.094, -0.012], [0.094, -0.006], [-0.1, -0.006]], 0.031, alu, 0, 0.003);
+  c.box(0.0015, 0.013, 0.058, black, 0.0184, 0.008, -0.035, 0.0007); c.prof([[-0.069, -0.001], [-0.069, 0.0015], [-0.003, 0.0015], [-0.003, -0.001]], 0.006, steel, 0.0205, 0.0008); c.prof([[-0.001, -0.004], [-0.001, 0.02], [0.014, 0.011], [0.014, -0.004]], 0.006, alu, 0.0205, 0.0018); c.tz(0.0063, 0.02, alu, 0.0235, 0.008, 0.037); c.tz(0.0072, 0.004, steel, 0.0235, 0.008, 0.048); c.box(0.04, 0.0065, 0.015, alu, 0, 0.0215, 0.098, 0.002); c.box(0.012, 0.0075, 0.018, alu, -0.0225, 0.0215, 0.094, 0.002);
+  c.box(0.0035, 0.024, 0.011, steel, -0.0175, -0.021, -0.024, 0.001); c.box(0.004, 0.012, 0.012, steel, -0.018, -0.008, -0.024, 0.0015); c.tx(0.0058, 0.037, steel, 0, -0.021, 0.058, 16); c.box(0.0032, 0.0055, 0.021, steel, -0.0195, -0.021, 0.05, 0.001, 0.25); c.tx(0.0062, 0.0345, steel, 0, -0.032, -0.03, 16); pins(c, steel, 0.0335, [[-0.099, -0.02], [0.074, -0.018], [0.018, -0.026, 0.0026], [0.036, -0.022, 0.0026]]);
+  // free-float guard: eight sides, two rows of slots cut as dark insets with raised lips
+  const hs = new THREE.Shape(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; hs[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 0.0248, Math.sin(a) * 0.0262); } hs.closePath(); const bore = new THREE.Path(); bore.absarc(0, 0, 0.0165, 0, Math.PI * 2); hs.holes.push(bore); c.add(new THREE.ExtrudeGeometry(hs, { depth: 0.262, bevelEnabled: true, bevelSize: 0.0012, bevelThickness: 0.0015, bevelSegments: 2 }), M.tan, 0, 0.0, -0.376);
+  for (let k = 0; k < 6; k++) for (const [x, y, rz] of [[0.0238, 0, 0], [-0.0238, 0, 0], [0.0169, -0.0178, -0.785], [-0.0169, -0.0178, 0.785], [0.0169, 0.0178, 0.785], [-0.0169, 0.0178, -0.785]]) { c.add(new THREE.CapsuleGeometry(0.0036, 0.02, 4, 10), black, x, y, -0.142 - k * 0.0395, Math.PI / 2, 0, 0); } for (const s of [-1, 1]) for (const z of [-0.124, -0.366]) c.tx(0.0022, 0.0505, steel, 0, s * 0.006, z, 10);
+  rail(c, alu, 0.0315, -0.37, 0.085);
+  c.tz(0.0082, 0.16, steel, 0, 0, -0.43); c.box(0.021, 0.024, 0.026, steel, 0, 0.004, -0.392, 0.004); c.tz(0.0115, 0.058, steel, 0, 0, -0.52); for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { c.box(0.004, 0.012, 0.0058, black, s * 0.0102, 0, -0.503 - i * 0.0105, 0.001); } c.tz(0.0128, 0.0045, steel, 0, 0, -0.549); c.tz(0.0052, 0.002, black, 0, 0, -0.5517, 18);
+  grip(c, poly, 0.045, -0.034, black); trigger(c, alu, steel, 0.018, -0.0355);
+  // stock on its tube
+  c.tz(0.0148, 0.155, alu, 0, 0.002, 0.168); for (let i = 0; i < 5; i++) c.box(0.006, 0.004, 0.008, black, 0, -0.0135, 0.12 + i * 0.02, 0.001); c.tz(0.0178, 0.008, steel, 0, 0.002, 0.098); c.prof([[0.142, 0.02], [0.268, 0.022], [0.279, 0.018], [0.281, -0.098], [0.272, -0.104], [0.248, -0.1], [0.23, -0.05, 0.198, -0.028], [0.144, -0.02]], 0.034, poly, 0, 0.007, [[[0.205, -0.02], [0.25, -0.02], [0.254, -0.06], [0.246, -0.062]]]); c.prof([[0.277, 0.02], [0.288, 0.017], [0.291, -0.04, 0.289, -0.1], [0.276, -0.103]], 0.0365, black, 0, 0.004); for (let i = 0; i < 10; i++) c.box(0.037, 0.0024, 0.004, black, 0, 0.008 - i * 0.0105, 0.2895, 0.001);
+  // foregrip nub, light, folded iron sights, sling loop
+  c.box(0.02, 0.009, 0.046, poly, 0, -0.029, -0.305, 0.003); c.prof([[-0.318, -0.03], [-0.29, -0.03], [-0.286, -0.068], [-0.293, -0.074], [-0.312, -0.072]], 0.024, poly, 0, 0.007); c.tz(0.0115, 0.07, alu, -0.0385, 0.006, -0.32); c.tz(0.0148, 0.02, alu, -0.0385, 0.006, -0.362); c.tz(0.0118, 0.002, M.glass, -0.0385, 0.006, -0.3725); c.box(0.014, 0.012, 0.03, alu, -0.029, 0.006, -0.31, 0.002); c.box(0.019, 0.006, 0.03, alu, 0, 0.0375, -0.35, 0.002); c.box(0.02, 0.0065, 0.026, alu, 0, 0.0378, 0.072, 0.002);
+  // closed red-dot sight
+  c.box(0.03, 0.009, 0.05, alu, 0, 0.0395, -0.018, 0.002); c.prof([[-0.036, 0.042], [0.0, 0.042], [-0.004, 0.05], [-0.032, 0.05]], 0.02, alu, 0, 0.002); c.tube(0.0205, 0.0172, 0.064, alu, 0, 0.0685, -0.05); c.tube(0.0218, 0.0178, 0.007, alu, 0, 0.0685, -0.056); c.tube(0.0218, 0.0178, 0.007, alu, 0, 0.0685, 0.011); c.tx(0.0085, 0.014, alu, 0.0255, 0.0685, -0.018, 22); c.ty(0.0072, 0.012, alu, 0, 0.0925, -0.018, 20); c.tx(0.0095, 0.004, steel, 0.0335, 0.0685, -0.018, 22); c.tx(0.0048, 0.03, steel, 0.008, 0.04, -0.002, 12);
+  bolt.box(0.0015, 0.0115, 0.054, steel, 0.0183, 0.0085, -0.035, 0.0006);
+  for (let i = 0; i < 10; i++) { const a = i * 0.034, z = -0.0705 - Math.pow(i, 1.65) * 0.00105, y = -0.052 - i * 0.0148; mag.box(0.0235, 0.0168, 0.0585, poly, 0, y, z, 0.0035, a); if (i > 1) { mag.box(0.0252, 0.0028, 0.046, poly, 0, y, z, 0.001, a); } } mag.box(0.0295, 0.011, 0.068, poly, 0, -0.197, -0.1125, 0.004, 0.33); mag.box(0.011, 0.007, 0.03, M.brass, 0, -0.044, -0.069, 0.003);
+  return { c, bolt, mag, muzzle: [0, 0, -0.553], port: [0.03, 0.008, -0.035], grip: [0, -0.072, 0.068], fore: [0, -0.03, -0.262], sight: [0, 0.0685, 0.02], boltTravel: 0.045, hipZ: 0 };
+}
+
+function harrow(M, lite) {
+  const c = new Kit(lite), bolt = new Kit(lite), mag = new Kit(lite), { steel, black, wood, brass, shell } = M;
+  c.prof([[-0.11, -0.03], [-0.11, 0.018], [-0.1, 0.025], [0.06, 0.025], [0.09, 0.019, 0.105, 0.0], [0.108, -0.028], [0.05, -0.036], [-0.09, -0.036]], 0.038, steel, 0, 0.005); c.box(0.0016, 0.018, 0.066, black, 0.0192, 0.004, -0.045, 0.001); c.box(0.026, 0.003, 0.072, black, 0, -0.0365, -0.05, 0.001); pins(c, steel, 0.0395, [[0.02, -0.024], [0.066, -0.022]]);
+  // barrel with rib and bead, magazine tube, clamp
+  c.tz(0.0118, 0.42, steel, 0, 0.006, -0.32); c.tube(0.0125, 0.0092, 0.006, steel, 0, 0.006, -0.535); c.box(0.0068, 0.0025, 0.4, steel, 0, 0.0225, -0.31, 0.0006); for (let i = 0; i < 10; i++) c.box(0.003, 0.006, 0.008, steel, 0, 0.0195, -0.125 - i * 0.041, 0.0006); c.add(new THREE.SphereGeometry(0.0032, 14, 10), brass, 0, 0.0262, -0.512); c.tz(0.0118, 0.36, steel, 0, -0.022, -0.29); c.tz(0.0134, 0.022, steel, 0, -0.022, -0.478); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; c.box(0.0016, 0.0016, 0.018, black, Math.cos(a) * 0.0134, -0.022 + Math.sin(a) * 0.0134, -0.478, 0.0005); } c.prof([[-0.446, -0.036], [-0.446, 0.02], [-0.43, 0.02], [-0.43, -0.036]], 0.0275, steel, 0, 0.004);
+  // ghost-ring rear sight
+  c.box(0.018, 0.005, 0.03, steel, 0, 0.0275, 0.028, 0.0015); c.tube(0.0068, 0.0042, 0.004, steel, 0, 0.0365, 0.03, 20); for (const s of [-1, 1]) c.box(0.0028, 0.014, 0.014, steel, s * 0.0098, 0.036, 0.032, 0.001);
+  // stock: wrist, comb, swell, recoil pad
+  c.prof([[0.1, 0.0], [0.108, -0.032], [0.122, -0.05, 0.128, -0.075], [0.134, -0.098, 0.152, -0.1], [0.172, -0.096, 0.18, -0.072], [0.2, -0.075, 0.24, -0.09], [0.372, -0.132], [0.38, -0.004], [0.24, 0.002], [0.19, 0.0, 0.16, -0.016], [0.135, -0.02, 0.118, 0.004]], 0.041, wood, 0, 0.012); c.prof([[0.384, -0.002], [0.399, -0.006], [0.404, -0.07, 0.397, -0.134], [0.377, -0.135]], 0.0425, black, 0, 0.005); for (let i = 0; i < 6; i++) c.box(0.043, 0.0022, 0.006, black, 0, -0.022 - i * 0.02, 0.401, 0.001);
+  trigger(c, steel, brass, 0.058, -0.036); c.tx(0.0036, 0.022, steel, 0, -0.045, 0.034, 10);
+  // shell carrier on the left side
+  c.box(0.004, 0.05, 0.125, black, -0.0215, -0.004, -0.012, 0.002); for (let i = 0; i < 6; i++) { const z = -0.064 + i * 0.0212; c.ty(0.0098, 0.044, shell, -0.0325, 0.003, z, 18); c.ty(0.0102, 0.014, brass, -0.0325, -0.023, z, 18); c.ty(0.011, 0.002, brass, -0.0325, -0.031, z, 18); c.box(0.0125, 0.014, 0.0188, black, -0.031, 0.002, z, 0.004); }
+  // the pump rides on its own group
+  { const g = []; for (let i = 0; i <= 22; i++) { const t = i / 22; g.push(new THREE.Vector2(0.0205 + 0.0035 * Math.sin(Math.min(1, t * 1.1) * Math.PI) + (i % 2 ? 0.0012 : -0.0008) * (t > 0.08 && t < 0.92 ? 1 : 0), (t - 0.5) * 0.158)); } g.unshift(new THREE.Vector2(0.0125, -0.079)); g.push(new THREE.Vector2(0.0125, 0.079)); bolt.add(new THREE.LatheGeometry(g, 34).scale(1.04, 1, 1), wood, 0, -0.022, -0.27, Math.PI / 2); for (const s of [-1, 1]) bolt.box(0.0025, 0.007, 0.11, steel, s * 0.0148, -0.022, -0.15, 0.0006); bolt.box(0.0016, 0.016, 0.062, steel, 0.0191, 0.004, -0.045, 0.0008); }
+  return { c, bolt, mag, muzzle: [0, 0.006, -0.54], port: [0.03, 0.004, -0.045], grip: [0, -0.052, 0.132], fore: [0, -0.043, -0.27], sight: [0, 0.0365, 0.06], boltTravel: 0.085, foreMoves: true, hipZ: 0.02 };
+}
+
+function longreach(M, lite) {
+  const c = new Kit(lite), bolt = new Kit(lite), mag = new Kit(lite), { alu, steel, tan, black, poly } = M;
+  c.prof([[-0.14, -0.018], [-0.14, 0.022], [-0.132, 0.029], [0.092, 0.029], [0.106, 0.02], [0.108, -0.018]], 0.039, alu, 0, 0.004); c.box(0.0016, 0.015, 0.078, black, 0.0197, 0.006, -0.055, 0.001); c.tz(0.0044, 0.03, steel, 0.024, 0.006, -0.03);
+  // chassis: one long profile from fore-end to butt
+  c.prof([[-0.4, -0.006], [-0.398, -0.034], [-0.38, -0.043, -0.35, -0.045], [-0.16, -0.05], [-0.15, -0.062], [-0.066, -0.062], [-0.06, -0.052], [-0.05, -0.043], [0.108, -0.043], [0.108, -0.012], [-0.38, -0.004]], 0.044, tan, 0, 0.006); for (let k = 0; k < 6; k++) for (const s of [-1, 1]) c.box(0.0016, 0.012, 0.024, black, s * 0.0217, -0.025, -0.365 + k * 0.036, 0.003); pins(c, steel, 0.0452, [[-0.15, -0.03], [0.09, -0.03], [-0.02, -0.034]]); for (let k = 0; k < 5; k++) c.box(0.0195, 0.005, 0.01, black, 0, -0.047, -0.36 + k * 0.03, 0.001);
+  c.prof([[0.104, 0.008], [0.19, 0.012], [0.2, 0.024], [0.31, 0.026], [0.318, 0.014], [0.326, 0.008], [0.342, 0.006], [0.344, -0.118], [0.33, -0.124], [0.3, -0.118], [0.28, -0.062, 0.24, -0.05], [0.104, -0.036]], 0.037, tan, 0, 0.007, [[[0.17, -0.004], [0.285, 0.002], [0.29, -0.032], [0.17, -0.032]]]); c.prof([[0.342, 0.01], [0.357, 0.006], [0.362, -0.06, 0.356, -0.12], [0.34, -0.124]], 0.039, black, 0, 0.005); c.prof([[0.202, 0.03], [0.306, 0.032], [0.306, 0.04], [0.204, 0.038]], 0.03, black, 0, 0.005); c.tx(0.011, 0.043, steel, 0, 0.005, 0.212, 20); c.tx(0.008, 0.047, black, 0, 0.005, 0.212, 6);
+  grip(c, tan, 0.062, -0.04, black, 1.02); trigger(c, alu, steel, 0.028, -0.042);
+  // fluted barrel and brake
+  c.tz(0.0125, 0.3, steel, 0, 0.004, -0.29, 28, 0.0108); c.tz(0.0106, 0.26, steel, 0, 0.004, -0.56, 28, 0.0096); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832; c.add(new THREE.CapsuleGeometry(0.0022, 0.2, 3, 8), black, Math.cos(a) * 0.0096, 0.004 + Math.sin(a) * 0.0096, -0.54, Math.PI / 2); } c.tz(0.0155, 0.062, steel, 0, 0.004, -0.72); for (let i = 0; i < 3; i++) c.box(0.034, 0.013, 0.0085, black, 0, 0.004, -0.704 - i * 0.0155, 0.002); c.tz(0.006, 0.002, black, 0, 0.004, -0.7515, 18);
+  // bipod folded under the fore-end
+  c.box(0.034, 0.014, 0.03, alu, 0, -0.054, -0.355, 0.003); for (const s of [-1, 1]) { c.tz(0.0062, 0.15, steel, s * 0.0185, -0.066, -0.29); c.tz(0.0085, 0.05, alu, s * 0.0185, -0.066, -0.335); c.box(0.014, 0.012, 0.022, black, s * 0.0185, -0.066, -0.208, 0.004); }
+  rail(c, alu, 0.034, -0.13, 0.085);
+  // scope: objective bell, tube, turrets, ocular, rings
+  const sy = 0.0775, pr = [[0.0, -0.31], [0.0252, -0.31], [0.0278, -0.305], [0.0278, -0.25], [0.0262, -0.235], [0.0168, -0.19], [0.0152, -0.185], [0.0152, -0.09], [0.0195, -0.088], [0.0195, -0.045], [0.0152, -0.043], [0.0152, 0.012], [0.0205, 0.03], [0.0225, 0.036], [0.0225, 0.075], [0.0212, 0.082], [0, 0.082]].map(([a, b]) => new THREE.Vector2(a, b)); c.add(new THREE.LatheGeometry(pr, 40), alu, 0, sy, 0.0, Math.PI / 2); c.tz(0.0236, 0.002, M.glass, 0, sy, -0.3105, 32); c.tz(0.0185, 0.002, M.glass, 0, sy, 0.0825, 32); c.ty(0.0122, 0.022, alu, 0, sy + 0.027, -0.067, 28); c.tx(0.0118, 0.022, alu, 0.0285, sy, -0.067, 28); c.tx(0.0108, 0.018, alu, -0.026, sy, -0.067, 28); for (let i = 0; i < 20; i++) { const a = i / 20 * 6.2832; c.ty(0.0011, 0.014, black, Math.cos(a) * 0.0122, sy + 0.03, -0.067 + Math.sin(a) * 0.0122, 5); c.tz(0.0012, 0.018, black, Math.cos(a) * 0.0225, sy + Math.sin(a) * 0.0225, 0.05, 5); }
+  for (const z of [-0.12, -0.012]) { c.prof([[z - 0.011, 0.036], [z + 0.011, 0.036], [z + 0.011, sy - 0.006], [z - 0.011, sy - 0.006]], 0.0225, alu, 0, 0.002); c.tube(0.0195, 0.0154, 0.02, alu, 0, sy, z - 0.01, 28); for (const s of [-1, 1]) c.box(0.008, 0.009, 0.018, alu, s * 0.0205, sy, z, 0.002); }
+  bolt.box(0.0016, 0.0135, 0.074, steel, 0.0196, 0.0065, -0.055, 0.0008); bolt.tx(0.0042, 0.026, steel, 0.033, 0.0075, -0.03, 12); bolt.add(new THREE.SphereGeometry(0.0078, 16, 12), steel, 0.048, 0.0075, -0.03);
+  mag.box(0.0255, 0.082, 0.086, poly, 0, -0.095, -0.106, 0.004, 0.05); mag.box(0.0305, 0.009, 0.092, poly, 0, -0.139, -0.108, 0.003, 0.05); for (let i = 0; i < 3; i++) mag.box(0.0265, 0.003, 0.07, poly, 0, -0.082 - i * 0.017, -0.106, 0.001, 0.05); mag.box(0.011, 0.007, 0.05, M.brass, 0, -0.052, -0.106, 0.003);
+  return { c, bolt, mag, muzzle: [0, 0.004, -0.754], port: [0.03, 0.006, -0.055], grip: [0, -0.08, 0.085], fore: [0, -0.052, -0.25], sight: [0, 0.0775, 0.12], boltTravel: 0.06, hipZ: 0.05 };
+}
+
+export function buildGuns() {
+  const M = gunMaterials(); return [corvid, harrow, longreach].map((f, i) => { const g = f(M), parts = { body: g.c.out(), bolt: g.bolt.out(), mag: g.mag.out() };
+    // for soldiers, everything in one draw: vertex colour and one plain metal
+    const all = [], lo = f(M, true); for (const k of ['c', 'bolt', 'mag']) for (const [m, q] of lo[k].out()) { const n = q.attributes.position.count, c = new Float32Array(n * 3), t = m === M.tan ? [0.27, 0.2, 0.12] : m === M.wood ? [0.13, 0.05, 0.022] : m === M.shell ? [0.3, 0.02, 0.01] : m === M.brass ? [0.4, 0.27, 0.08] : m === M.steel ? [0.13, 0.13, 0.135] : [0.07, 0.073, 0.078]; for (let j = 0; j < n; j++) c.set(t, j * 3); q.setAttribute('color', new THREE.BufferAttribute(c, 3)); all.push(q); }
+    return { ...ARMS[i], ...g, c: null, parts, one: mergeGeometries(all) }; });
+}

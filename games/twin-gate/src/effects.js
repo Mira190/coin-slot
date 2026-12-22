@@ -1,91 +1,54 @@
-// Particles (one additive point cloud) and short-lived light flashes: gate open/close bursts, shot tracers,
-// sparks, fizzles, bubbles, dust and gel splashes.
-import * as THREE from 'three';
-import { G, LAYER_FX } from './gfx.js';
-import { dotSprite } from './textures.js';
+// Air and water in motion: window shafts with dust, the jet and its spray, drips, splashes, the shot's streak.
+import { THREE, Sparks, rng, glowTexture } from '../../../arcade/gfx/kit.js';
+import { openings, boxes } from './level.js';
+import { ray } from './physics.js';
+import { U, SUN, lamps } from './lit.js';
 
-const MAX = 4000;
-const pos = new Float32Array(MAX * 3), col = new Float32Array(MAX * 3), size = new Float32Array(MAX), alpha = new Float32Array(MAX);
-const P = []; // live particles: { p, v, life, max, size, c, g, drag, fade }
-let points = null;
-
-export function initEffects() {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute('size', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute('alpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: dotSprite() }, uScale: { value: 600 } },
-    vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale;
-      void main(){ vC = color; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / max(0.05, -mv.z); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform sampler2D map; varying vec3 vC; varying float vA; void main(){ float a = texture2D(map, gl_PointCoord).a * vA; if (a < 0.003) discard; gl_FragColor = vec4(vC * a, a); }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-  });
-  points = new THREE.Points(geo, mat); points.frustumCulled = false; points.layers.set(LAYER_FX); points.renderOrder = 8;
-  G.scene.add(points);
-}
-
-const _c = new THREE.Color();
-export function emit(p, v, o = {}) {
-  if (P.length >= MAX) P.shift();
-  P.push({ p: p.clone(), v: v.clone(), life: o.life || 0.8, max: o.life || 0.8, size: o.size || 0.08, c: _c.set(o.color ?? 0xffffff).clone().multiplyScalar(o.bright || 2), g: o.g ?? 0, drag: o.drag ?? 1.5, fade: o.fade ?? 1 });
-}
-const rnd = (s = 1) => (Math.random() * 2 - 1) * s;
-const rvec = (s = 1) => new THREE.Vector3(rnd(s), rnd(s), rnd(s));
-
-// Named effects. n = surface normal where relevant.
-export function fx(kind, p, n, extra) {
-  n = n || new THREE.Vector3(0, 1, 0);
-  switch (kind) {
-    case 'gateOpen': { // extra = gate
-      const g = extra, color = extra.color;
-      for (let i = 0; i < 90; i++) {
-        const a = Math.random() * Math.PI * 2, e = g.c.clone().addScaledVector(g.r, Math.cos(a) * g.a).addScaledVector(g.u, Math.sin(a) * g.b);
-        const out = new THREE.Vector3().addScaledVector(g.r, Math.cos(a) / g.a).addScaledVector(g.u, Math.sin(a) / g.b).normalize();
-        emit(e.addScaledVector(g.n, 0.05), out.multiplyScalar(1 + Math.random() * 2.5).addScaledVector(g.n, Math.random() * 2), { color, life: 0.5 + Math.random() * 0.5, size: 0.05 + Math.random() * 0.05, bright: 3, g: -2, drag: 3 });
-      }
-      break;
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const N3 = 'float h31(vec3 p){ p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); } float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y), mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }';
+export class Effects {
+  constructor(stage) {
+    this.stage = stage; const sc = stage.scene, r = rng(17); this.jetKey = ''; this.shafts = [];
+    // each sunlit window throws one slanted prism; its thickness along the view ray is worked out exactly
+    const shaftM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide, uniforms: { uTime: U.uTime, uClip: U.uClip }, vertexShader: 'attribute vec3 p0, su, sv, sd; varying vec3 vW; flat varying vec3 a0, au, av, ad; void main(){ a0 = p0; au = su; av = sv; ad = sd; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vW; flat varying vec3 a0, au, av, ad; uniform float uTime; uniform vec4 uClip; ${N3}
+        void main(){ if (dot(vW, uClip.xyz) + uClip.w < 0.0) discard; vec3 dir = normalize(vW - cameraPosition), o = cameraPosition - a0; mat3 M = inverse(mat3(au, av, ad)); vec3 lo = M * o, ld = M * dir; ld += vec3(lessThan(abs(ld), vec3(1e-6))) * 2e-6; vec3 ta = -lo / ld, tb = (1.0 - lo) / ld, mn = min(ta, tb), mx = max(ta, tb); float t0 = max(max(mn.x, mn.y), max(mn.z, 0.0)), t1 = min(mx.x, min(mx.y, mx.z)); if (t1 <= t0) discard;
+          float s = 0.0; for (int i = 0; i < 5; i++) { float t = mix(t0, t1, (float(i) + 0.5) / 5.0); vec3 q = lo + ld * t, w = cameraPosition + dir * t; vec2 e = min(q.xy, 1.0 - q.xy); s += smoothstep(0.0, 0.12, e.x) * smoothstep(0.0, 0.12, e.y) * mix(1.0, 0.35, q.z) * (0.35 + 1.1 * n3(w * 0.9 + vec3(0.0, uTime * 0.05, uTime * 0.03)) * n3(w * 2.7 - uTime * 0.07) * 1.6); }
+          float g = max(0.0, dot(dir, -vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)}))); gl_FragColor = vec4(vec3(1.0, 0.83, 0.6) * s / 5.0 * (t1 - t0) * (0.017 + 0.1 * pow(g, 6.0)), 1.0); }` });
+    const inM = shaftM.clone(); inM.side = THREE.BackSide; inM.depthTest = true; inM.uniforms = shaftM.uniforms;
+    for (const o of openings) if (o.kind === 'sun') {
+      const lag = (o.t1 - o.t0) / 2 / SUN.z, p = V(o.u0 + SUN.x * lag, o.y0, o.t1), w = o.u1 - o.u0 - SUN.x * lag, h = o.y1 - o.y0 + SUN.y * lag, c = V((o.u0 + o.u1) / 2, (o.y0 + o.y1) / 2, o.t1 + 0.05), q = ray(c, SUN, 40, (b) => !b.glass), L = (q ? q.t : 20) + 0.6, u = V(w, 0, 0), v = V(0, h, 0), d = SUN.clone().multiplyScalar(L);
+      const g = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5), ps = g.attributes.position, n = ps.count; for (let i = 0; i < n; i++) { const e = p.clone().addScaledVector(u, ps.getX(i)).addScaledVector(v, ps.getY(i)).addScaledVector(d, ps.getZ(i)); ps.setXYZ(i, e.x, e.y, e.z); } const rep = (a) => new THREE.BufferAttribute(new Float32Array(Array.from({ length: n * 3 }, (_, i) => a.getComponent(i % 3))), 3); g.setAttribute('p0', rep(p)); g.setAttribute('su', rep(u)); g.setAttribute('sv', rep(v)); g.setAttribute('sd', rep(d)); const flip = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeBasis(u, v, d)).determinant() < 0; if (flip) g.index.array.reverse(); g.computeBoundingSphere();
+      const a = new THREE.Mesh(g, shaftM), b = new THREE.Mesh(g, inM); for (const m of [a, b]) { m.renderOrder = 2; m.userData.noAO = true; sc.add(m); } const M = new THREE.Matrix4().makeBasis(u, v, d).setPosition(p).invert(); this.shafts.push({ a, b, M, p, u, v, d });
     }
-    case 'gateClose': {
-      const g = extra, color = extra.color;
-      for (let i = 0; i < 50; i++) {
-        const a = Math.random() * Math.PI * 2, e = g.c.clone().addScaledVector(g.r, Math.cos(a) * g.a).addScaledVector(g.u, Math.sin(a) * g.b);
-        emit(e.addScaledVector(g.n, 0.05), g.c.clone().sub(e).multiplyScalar(2.5).addScaledVector(g.n, 0.5), { color, life: 0.4, size: 0.06, bright: 2.5, drag: 2 });
-      }
-      break;
-    }
-    case 'fail': for (let i = 0; i < 26; i++) emit(p.clone().addScaledVector(n, 0.03), n.clone().multiplyScalar(2 + Math.random() * 2).add(rvec(2)), { color: extra ?? 0xffffff, life: 0.35 + Math.random() * 0.3, size: 0.03, bright: 3, g: 9, drag: 1 }); break;
-    case 'tracer': { // p = from, extra = { to, color }
-      const to = extra.to, d = to.clone().sub(p), L = d.length();
-      for (let i = 0; i < Math.min(60, L * 3); i++) { const t = Math.random(); emit(p.clone().addScaledVector(d, t), rvec(0.3), { color: extra.color, life: 0.12 + t * 0.2, size: 0.05, bright: 3, drag: 4 }); }
-      break;
-    }
-    case 'spark': for (let i = 0; i < 3; i++) emit(p.clone().addScaledVector(n, 0.02), n.clone().multiplyScalar(1.5 + Math.random() * 2.5).add(rvec(1.6)), { color: 0xff4a5a, life: 0.25 + Math.random() * 0.25, size: 0.03, bright: 3.5, g: 9, drag: 0.5 }); break;
-    case 'fizzle': for (let i = 0; i < 70; i++) emit(p.clone().add(rvec(0.4)), new THREE.Vector3(rnd(0.3), 0.6 + Math.random() * 1.2, rnd(0.3)), { color: 0xcfefff, life: 0.8 + Math.random() * 0.8, size: 0.04, bright: 2.5, g: -0.5, drag: 1 }); break;
-    case 'bubble': emit(p.clone().add(new THREE.Vector3(0, 0.02, 0)), new THREE.Vector3(rnd(0.1), 0.25 + Math.random() * 0.3, rnd(0.1)), { color: 0x9ccf28, life: 0.9, size: 0.09, bright: 0.9, drag: 0.5 }); break;
-    case 'plate': for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28; emit(p.clone().add(new THREE.Vector3(Math.cos(a) * 0.8, 0.15, Math.sin(a) * 0.8)), new THREE.Vector3(Math.cos(a) * 2, 0.5 + Math.random(), Math.sin(a) * 2), { color: 0xffc46b, life: 0.5, size: 0.05, bright: 2, drag: 3 }); } break;
-    case 'gel': { const c = extra === 'speed' ? 0xffb81a : 0x8b5cff; for (let i = 0; i < 5; i++) emit(p.clone().addScaledVector(n, 0.05), n.clone().multiplyScalar(1 + Math.random() * 1.5).add(rvec(1)), { color: c, life: 0.35, size: 0.06, bright: 1.4, g: 12, drag: 1 }); break; }
-    case 'land': for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28; emit(p.clone().add(new THREE.Vector3(Math.cos(a) * 0.3, 0.05, Math.sin(a) * 0.3)), new THREE.Vector3(Math.cos(a) * 1.5, 0.3, Math.sin(a) * 1.5), { color: 0xbfc4c8, life: 0.4, size: 0.07, bright: 0.5, drag: 4 }); } break;
-    case 'mote': emit(p, n.clone().multiplyScalar(0.3 + Math.random() * 0.4).add(rvec(0.1)), { color: extra, life: 1.2, size: 0.035, bright: 2.2, drag: 0.3 }); break;
+    // dust, bright only where a shaft lights it
+    { const n = 900, pos = new Float32Array(n * 3), s = new Float32Array(n), m = this.shafts; for (let i = 0; i < n; i++) { const q = m[i % m.length], e = q.p.clone().addScaledVector(q.u, r()).addScaledVector(q.v, r()).addScaledVector(q.d, r() * 0.95); pos.set([e.x, e.y, e.z], i * 3); s[i] = r(); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('s', new THREE.BufferAttribute(s, 1)); this.dustM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, px: { value: 700 } }, vertexShader: 'attribute float s; uniform float uTime, px; varying float a; void main(){ vec3 p = position + vec3(sin(uTime * 0.13 + s * 40.0), sin(uTime * 0.09 + s * 70.0), cos(uTime * 0.11 + s * 90.0)) * 0.45; vec4 m = modelViewMatrix * vec4(p, 1.0); a = (0.35 + 0.65 * sin(uTime * (0.4 + s) + s * 60.0)) * smoothstep(0.25, 0.9, -m.z) * smoothstep(16.0, 6.0, -m.z); gl_PointSize = clamp((0.004 + 0.005 * s) * px / -m.z, 1.0, 9.0); gl_Position = projectionMatrix * m; }', fragmentShader: 'varying float a; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.86, 0.66) * max(0.0, a) * max(0.0, 1.0 - r) * 0.9, 1.0); }' }); const o = new THREE.Points(g, this.dustM); o.frustumCulled = false; o.userData.noAO = true; sc.add(o); }
+    // lamp haze
+    for (const l of lamps) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(1, 0.6, 0.28).multiplyScalar(0.05), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); s.position.set(l.p[0], l.p[1] - 0.3, l.p[2]); s.scale.setScalar(4.2); sc.add(s); }
+    this.jetM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uClip: U.uClip }, vertexShader: 'attribute float t; varying float vT; varying vec3 vN, vE, vW; varying vec2 vUv; void main(){ vT = t; vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vE = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `varying float vT; varying vec3 vN, vE, vW; varying vec2 vUv; uniform float uTime; uniform vec4 uClip; ${N3} void main(){ if (dot(vW, uClip.xyz) + uClip.w < 0.0) discard; float a = vUv.y * 6.283, f = min(1.0, abs(dot(normalize(vN), normalize(vE)))); vec3 q = vec3(cos(a), sin(a), 0.0); float br = smoothstep(1.0, 9.0, vT), n = n3(q * 3.0 + vec3(0.0, 0.0, vT * 1.1 - uTime * 19.0)), m = n3(q * 8.0 + vec3(3.0, 0.0, vT * 2.6 - uTime * 46.0)), w = n3(q * 17.0 + vec3(9.0, 0.0, vT * 7.0 - uTime * 126.0)), k = n * 0.45 + m * 0.35 + w * 0.2; float edge = 1.0 - f, streak = smoothstep(0.48, 0.72, k); float al = smoothstep(0.0, 0.35, f) * mix(0.42 + 0.4 * streak, 0.12 + 0.95 * smoothstep(0.4, 0.66, k), br); vec3 c = mix(vec3(0.10, 0.15, 0.14), vec3(0.72, 0.76, 0.73), streak * mix(0.55, 0.95, br) + pow(edge, 2.5) * 0.4); gl_FragColor = vec4(c, al * 0.9); }` });
+    this.jets = [new THREE.Mesh(new THREE.BufferGeometry(), this.jetM), new THREE.Mesh(new THREE.BufferGeometry(), this.jetM)]; for (const j of this.jets) { j.frustumCulled = false; j.renderOrder = 3; j.userData.noAO = true; sc.add(j); }
+    this.spray = new Sparks(sc, 420); this.spray.points.userData.noAO = true; this.spray.mat.blending = THREE.NormalBlending; this.spray.mat.fragmentShader = 'varying vec3 c; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float k = pow(max(0.0, 1.0 - r), 1.4); gl_FragColor = vec4(c, k * 0.42); }';
+    this.mist = []; for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xaeb9b4, transparent: true, opacity: 0.05, depthWrite: false })); s.visible = false; s.userData.t = i / 14; sc.add(s); this.mist.push(s); }
+    this.bolts = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; m.userData = { t: 0, noAO: true }; sc.add(m); return m; });
+    this.drips = [[1, 6.4, 1.1], [5.4, 6.3, 3.2], [6.4, 6.3, 5.1], [12.6, 7.8, 1.4], [18, 11.8, 14.6], [24, 11.8, 17.4], [22.8, 11.8, 12.2], [8.4, 11.8, 10.4]].map((p) => ({ p, t: r() * 4 }));
+    this.dripM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 8, 6).scale(1, 2.6, 1), new THREE.MeshBasicMaterial({ color: 0xc9d6d2 }), this.drips.length); this.dripM.frustumCulled = false; sc.add(this.dripM);
+    void boxes;
+  }
+  bolt(a, b, col, i) { const m = this.bolts[i]; m.position.copy(a); m.lookAt(b); m.userData.t = 0.16; m.userData.l = a.distanceTo(b); m.material.color.copy(col).multiplyScalar(5); m.scale.set(0.012, 0.012, m.userData.l); m.visible = true; }
+  clear() { for (const b of this.bolts) b.visible = false; this.spray.list.length = 0; }
+  burst(p, n, col, k = 24, sp = 3) { const c = new THREE.Color(...col); for (let i = 0; i < k; i++) this.spray.spawn(p.x, p.y, p.z, n.x * sp * Math.random() + (Math.random() - 0.5) * sp, n.y * sp * Math.random() + Math.random() * sp * 0.6, n.z * sp * Math.random() + (Math.random() - 0.5) * sp, c, 0.03 + Math.random() * 0.03, 0.4 + Math.random() * 0.5, -9, 0.6); }
+  water(path) { // rebuild the jet as one tube on each side of the gates
+    const parts = [[]]; for (const q of path) { if (q.gate !== undefined && !q.cut) parts.push([]); parts[parts.length - 1].push(q); } let run = 0;
+    this.jets.forEach((j, n) => { const P = parts[n]; j.visible = !!P && P.length > 1; if (!j.visible) return; const S = 14, pos = [], nor = [], uv = [], tt = [], idx = [], X = V(), Y = V(), d = V(); P.forEach((q, i) => { d.copy(q.v).normalize(); X.crossVectors(Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), d).normalize(); Y.crossVectors(d, X); if (i) run += q.p.distanceTo(P[i - 1].p); const R = 0.12 + run * 0.012; for (let k = 0; k <= S; k++) { const a = k / S * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), nx = X.clone().multiplyScalar(c).addScaledVector(Y, s); pos.push(q.p.x + nx.x * R, q.p.y + nx.y * R, q.p.z + nx.z * R); nor.push(nx.x, nx.y, nx.z); uv.push(0, k / S); tt.push(run); } if (i) for (let k = 0; k < S; k++) { const a = (i - 1) * (S + 1) + k, b = a + S + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); } });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('t', new THREE.Float32BufferAttribute(tt, 1)); g.setIndex(idx); j.geometry.dispose(); j.geometry = g; });
+  }
+  update(dt, t, S, eye, px) {
+    this.dustM.uniforms.px.value = px; for (const s of this.shafts) { const q = eye.clone().applyMatrix4(s.M), in_ = q.x > -0.03 && q.x < 1.03 && q.y > -0.03 && q.y < 1.03 && q.z > 0 && q.z < 1; s.a.visible = !in_; s.b.visible = in_; }
+    if (S.jetPath !== this.path) { this.path = S.jetPath; this.water(S.jetPath); }
+    if (S.jetHit) { const h = S.jetHit; this.acc = (this.acc || 0) + dt * 260; while (this.acc > 1) { this.acc--; const a = Math.random() * 6.28, sp = 1 + Math.random() * 3.6, q = V(Math.cos(a), Math.sin(a), Math.random() * 0.55), Z = V(h.n.x, h.n.y, h.n.z), X = V(0, 1, 0.01).cross(Z).normalize(), Y = Z.clone().cross(X), v = X.multiplyScalar(q.x * sp).addScaledVector(Y, q.y * sp).addScaledVector(Z, q.z * sp + 0.4); const b = 0.45 + Math.random() * 0.4; this.spray.spawn(h.p.x + v.x * 0.03, h.p.y + v.y * 0.03, h.p.z + v.z * 0.03, v.x, v.y + 0.8, v.z, new THREE.Color(b, b * 1.02, b), 0.016 + Math.random() * 0.03, 0.35 + Math.random() * 0.5, -9.8, 1.1); }
+      this.mist.forEach((s, i) => { const u = (s.userData.t + t * 0.16) % 1; s.visible = true; s.position.set(h.p.x + h.n.x * (0.3 + u) + Math.sin(i * 7) * 0.5 * u, h.p.y - 0.3 + u * 0.9 + Math.cos(i * 5) * 0.3, h.p.z + h.n.z * (0.3 + u) + Math.cos(i * 3) * 0.5 * u); s.scale.setScalar(0.7 + u * 2.4); s.material.opacity = 0.2 * Math.sin(u * Math.PI); }); }
+    this.spray.update(dt, px / 1.6); for (const b of this.bolts) { if (!b.visible) continue; b.userData.t -= dt; const k = b.userData.t / 0.16; b.scale.set(0.012 * k + 0.002, 0.012 * k + 0.002, b.userData.l); b.material.opacity = Math.max(0, k); if (k <= 0) b.visible = false; }
+    const m = new THREE.Matrix4(); this.drips.forEach((d, i) => { d.t += dt; const T = 3.1 + i * 0.37, y = d.p[1] - 4.9 * Math.max(0, d.t - 1) ** 2, fl = d.p[0] > 9.6 && d.p[0] < 20.6 || d.p[0] < 3 || d.p[2] > 7.6 && d.p[0] < 13 ? 0 : -0.09; if (y < fl) { if (!d.hit) { d.hit = true; this.burst(V(d.p[0], fl + 0.02, d.p[2]), V(0, 1, 0), [0.6, 0.62, 0.6], 5, 0.8); if (this.onDrip) this.onDrip(d.p); if (fl < 0) this.drop = [d.p[0], d.p[2], 0.35]; } if (d.t > T + 1) { d.t = 0; d.hit = false; } } this.dripM.setMatrixAt(i, m.makeTranslation(d.p[0], d.hit ? -50 : y, d.p[2])); }); this.dripM.instanceMatrix.needsUpdate = true;
   }
 }
-
-export function updateEffects(dt, camera) {
-  if (!points) return;
-  let n = 0;
-  for (let i = P.length - 1; i >= 0; i--) {
-    const q = P[i]; q.life -= dt; if (q.life <= 0) { P.splice(i, 1); continue; }
-    q.v.y -= q.g * dt; q.v.multiplyScalar(Math.exp(-q.drag * dt)); q.p.addScaledVector(q.v, dt);
-  }
-  for (const q of P) {
-    pos[n * 3] = q.p.x; pos[n * 3 + 1] = q.p.y; pos[n * 3 + 2] = q.p.z;
-    col[n * 3] = q.c.r; col[n * 3 + 1] = q.c.g; col[n * 3 + 2] = q.c.b;
-    const k = q.life / q.max; size[n] = q.size * (0.5 + 0.5 * k); alpha[n] = Math.min(1, k * 2.5 * q.fade);
-    n++;
-  }
-  const g = points.geometry; g.setDrawRange(0, n);
-  for (const a of ['position', 'color', 'size', 'alpha']) g.attributes[a].needsUpdate = true;
-  points.material.uniforms.uScale.value = G.renderer.domElement.height * 0.5 / Math.tan(camera.fov * Math.PI / 360) * 0.5;
-}
-export function clearEffects() { P.length = 0; }

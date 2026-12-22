@@ -449,12 +449,36 @@
         shake = Math.max(0, shake - dt * 3);
       }
 
-      function render(ctx) {
+      // effects + head turn run on wall time so they finish after update() stops
+      function advance() {
         const now = host.time;
         const rdt = clamp(now - lastRT, 0, 0.05);
         lastRT = now;
         if (dead || now - lastUpd < 0.12) fx(rdt);
-        const t = now;
+        const tgt = Math.atan2(snake[0].y - snake[1].y, snake[0].x - snake[1].x);
+        let da = tgt - headAng;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        headAng += da * Math.min(1, rdt * 22);
+        if (Math.abs(da) > 2.5) headAng = tgt;
+      }
+
+      // snapshot for the 3D view, in board cells
+      function state() {
+        advance();
+        const hud = [{ k: 'Length', v: snake.length }, { k: 'Level', v: level }, { k: 'Next gold star', pips: [fruitsSinceGold, 5] }];
+        if (gold) hud.push({ k: 'Gold star', bar: clamp(gold.life / gold.max, 0, 1), tone: 'gold' });
+        const k = banner ? banner.t / 1.6 : 0;
+        return {
+          snake, prevTail, grew, p: dead ? 1 : clamp(acc / tickLen, 0, 1), dir, headAng, dead, deadT, fruit, gold, stones, gulp, pulses, parts, floats, shake,
+          blink: blinkT < 0 && blinkT > -0.13, tongue: tongueT < 0 ? -tongueT / 0.3 : 0, hud,
+          banner: banner && { txt: 'Level ' + level, sub: banner.sub.charAt(0) + banner.sub.slice(1).toLowerCase(), a: k < 0.15 ? k / 0.15 : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1 }
+        };
+      }
+
+      function render(ctx) {
+        advance();
+        const t = host.time;
 
         ctx.fillStyle = P.ink;
         ctx.fillRect(0, 0, W, H);
@@ -513,13 +537,6 @@
         } : null;
         drawBody(ctx, pts, { w0: 15, w1: 8, bulge, dead, flash: dead && Math.sin(deadT * 40) > 0 && deadT < 0.35 });
 
-        // head orientation (smoothly turned)
-        const tgt = Math.atan2(C[0].y - C[1].y, C[0].x - C[1].x);
-        let da = tgt - headAng;
-        while (da > Math.PI) da -= Math.PI * 2;
-        while (da < -Math.PI) da += Math.PI * 2;
-        headAng += da * Math.min(1, rdt * 22);
-        if (Math.abs(da) > 2.5) headAng = tgt;
         drawHead(ctx, hx, hy, headAng, { dead, blink: blinkT < 0 && blinkT > -0.13, tongue: tongueT < 0 ? -tongueT / 0.3 : 0 });
 
         // particles
@@ -640,7 +657,7 @@
         if (queue.length < 2) queue.push(d);
       }
 
-      return { reset, update, render, onAction, onRelease() {}, destroy() { parts = []; floats = []; } };
+      return { reset, update, render, state, onAction, onRelease() {}, destroy() { parts = []; floats = []; } };
     }
   });
 })();

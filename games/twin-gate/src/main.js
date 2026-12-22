@@ -1,447 +1,134 @@
-// Twin Gate: bootstrap, game states and menus, the fixed-step simulation, the gate device, and the debug hook.
-import * as THREE from 'three';
-import { G, initGfx, resize, adaptQuality, fitSun, setQualityLevel, setOutdoor, LAYER_AVATAR } from './gfx.js';
-import { phys, STEP } from './physics.js';
-import { world, rayBox } from './world.js';
-import { gates, linked, initPortals, resizeTargets, placeGate, closeGate, resetGates, fitGate, gateUp, castThrough, updateGates, renderGateViews, beforeStep, afterStep, on as gateOn, stats as gateStats, xfMatrix, COLORS } from './portals.js';
-import { player, spawnPlayer, playerPreStep, playerPostStep, playerView, CENTER_H } from './player.js';
-import { props, clearProps, updateProps, propsPostStep, hold, holdStep, tryPickup, release, propTargets, buildAvatar, updateAvatar, hooks as propHooks, rayProp } from './props.js';
-import { buildEnts, clearEnts, mechStep, mechFrame, useEntity, rayTargets, ev, sig, registerBuilder, root, ents } from './mech.js';
-import { beamsFrame, clearBeams, lasers, bridges, laserHits } from './beams.js';
-import { gelStep, gelFrame, clearGel } from './gel.js';
-import { initEffects, fx, updateEffects, clearEffects } from './effects.js';
-import { initAudio, sfx, loop, stopLoops, setListener, setMute, setVolume, setMusicVolume, audio, suspend } from './audio.js';
-import { buildViewmodel, updateViewmodel, vmFire, vmNope, vmMode } from './viewmodel.js';
-import * as hud from './hud.js';
-import { tally, line } from './narrator.js';
-import { save, persist, record, completedCount } from './save.js';
-import { input, bindInput, bindTouch, lockPointer, unlockPointer, moveAxes } from './input.js';
-import { makeBot } from './bot.js';
-import { CHAMBERS, botSteps } from './levels.js';
-import { signTexture } from './textures.js';
+// Twin Gate: one flooded power hall, two linked gates. Loop, camera, input and interface.
+import { THREE, Stage, clamp, smooth } from '../../../arcade/gfx/kit.js';
+import { buildWorld } from './world.js';
+import { buildDevice, buildDiver } from './device.js';
+import { GateView } from './gateview.js';
+import { Effects } from './effects.js';
+import { Sound } from './audio.js';
+import { U, bake, GATE_COL, SUN } from './lit.js';
+import { gates, linked, xfPoint, xfQuat } from './gates.js';
+import { STEP, ray } from './physics.js';
+import { pl, S, weight, cmd, on, reset, step as simStep, eye, viewQuat, fire, use, drop, aim, lookingAt, spawn } from './sim.js';
+import { chambers, doors, landings, WATER, bench } from './level.js';
+import { SOLUTION, runBot } from './bot.js';
 
-const canvas = document.getElementById('gl');
-const $ = (s) => document.querySelector(s);
-const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-const TRIALS = CHAMBERS.filter((c) => !c.escape).length;
-const S = {
-  mode: 'boot', idx: 0, L: null, t: 0, acc: 0, alpha: 0, manual: false, gun: 2,
-  time: 0, shots: 0, clock: false, teleports: 0, bot: null, demo: false, deadT: 0, doneT: 0, saidSig: new Set(),
-  sens: 1, fov: 78, invert: 0, bob: 1, failSaid: 0, hurtT: 0, idleT: 0, startT: 0, menuYaw: 0, pending: [null, null],
-};
+const $ = (id) => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const touch = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = $('gl'), sound = new Sound(); let stage, world, dev, view, fx, diver, mode = 'load', last = 0, acc = 0, manual = false, sens = 1, best = 0, fade = 1, fadeTo = 0, prompt = '', endT = 0, detached = null, washed = false;
+try { sens = +localStorage.getItem('twin-gate-sens') || 1; best = +localStorage.getItem('twin-gate-best') || 0; } catch (e) { /* private mode */ }
+const inp = { keys: {}, mx: 0, my: 0, jx: 0, jy: 0 };
+const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
-// ---------------------------------------------------------------- setup
-function init() {
-  initGfx(canvas);
-  setQualityLevel(2);
-  resize(); initPortals(); initEffects(); buildAvatar(); buildViewmodel();
-  addEventListener('resize', () => { resize(); resizeTargets(); });
-  G.scene.matrixWorldAutoUpdate = false;
-  bindInput(canvas);
-  wireHooks(); wireMenus();
-  Object.assign(input.act, {
-    fire: (i) => { if (S.mode === 'play' && !S.bot) fire(i); },
-    use: () => { if (S.mode === 'play' && !S.bot) use(); },
-    jump: () => { if (S.mode === 'play' && !S.bot) player.keys.jump = true; },
-    restart: () => { if (S.mode === 'play' && !S.bot) { tally('restart', null, { now: true }); loadChamber(S.idx); } },
-    pause: () => { if (S.mode === 'play') pause(); else if (S.mode === 'pause') resume(); },
-    mute: () => toggleMute(),
-    confirm: () => { if (S.mode === 'done' && !$('#d-next').hidden) next(); },
-    unlock: (blur) => { if (S.mode === 'play' && !S.bot && !input.touch) pause(); if (blur && S.mode === 'play' && input.touch) pause(); },
-  });
-  canvas.addEventListener('click', () => { initAudio(); if (S.mode === 'play' && !input.locked && !S.bot) lockPointer(canvas); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S.mode === 'play' && !S.bot) pause(); suspend(true); } else suspend(false); });
-  setMute(save.settings.muted); updateMuteBtn();
-  hud.bindSettings(applySettings);
-  // title backdrop: the first trial's room, its two gates in view, slowly panning
-  loadChamber(0, { quiet: true });
-  menuPose();
-  S.mode = 'menu';
-  const coarse = matchMedia('(pointer: coarse)').matches && !matchMedia('(hover: hover)').matches;
-  hud.showMenu(coarse ? 'notice' : 'menu'); refreshMenu();
-  hud.fade(false);
-  requestAnimationFrame(frame);
+// ---- interface ----
+const memo = {}; const cls = (id, k, v) => { const q = id + k; if (memo[q] !== v) { memo[q] = v; $(id).classList.toggle(k, v); } }, css = (id, k, v) => { const q = id + k; if (memo[q] !== v) { memo[q] = v; $(id).style.setProperty(k, v); } };
+function show(m) { mode = m; document.body.dataset.mode = m; for (const k of ['menu', 'pause', 'end']) $(k).inert = m !== k; if (m !== 'play') { inp.keys = {}; inp.jx = inp.jy = 0; cmd.x = cmd.z = 0; } }
+let hintKey = null, hintT = 0; // one line of control help per room, and only until it has been used
+function hud(dt) {
+  const a = S.device && !weight.held ? aim() : null; cls('cross', 'armed', S.device); cls('cross', 'hold', weight.held); cls('cross', 'fits', !!(a && a.c)); cls('cross', 'g0', gates[0].open); cls('cross', 'g1', gates[1].open);
+  const k = lookingAt(), key = touch ? '' : 'E', txt = k === 'device' ? 'Take the projector' : k === 'weight' ? 'Lift' : k === 'drop' ? 'Set down' : ''; if (txt !== prompt) { prompt = txt; $('promptT').textContent = txt; $('promptK').textContent = key; $('promptK').hidden = !key; } cls('prompt', 'on', !!txt);
+  let h = ''; if (S.device && S.gatesPlaced < 2) h = touch ? 'Left and right rings open the gates. They hold on copper.' : 'Left and right click open the gates. They hold on copper.'; else if (!S.device && S.t < 7) h = touch ? 'Drag left to walk, right to look' : 'W A S D to walk, mouse to look'; if (h !== hintKey) { hintKey = h; if (h) $('hint').textContent = h; hintT = 0; } hintT += dt; cls('hint', 'on', !!h && hintT > 0.6 && !prompt);
+  cls('tA', 'on', S.device); cls('tB', 'on', S.device); cls('tUse', 'on', !!txt); if (touch) $('tUse').textContent = txt === 'Take the projector' ? 'Take' : txt || 'Use';
 }
+function style0() { css('fade', 'opacity', fade.toFixed(3)); }
 
-function applySettings(s) {
-  S.sens = s.sens; S.fov = s.fov; S.invert = s.invert; S.bob = s.bob;
-  setVolume(s.vol); setMusicVolume(s.music);
-  if (s.quality === 'auto') G.q.auto = true; else { G.q.auto = false; setQualityLevel(+s.quality); resizeTargets(); }
-}
-function toggleMute() { save.settings.muted = !save.settings.muted; persist(); setMute(save.settings.muted); updateMuteBtn(); }
-function updateMuteBtn() { const b = $('#mute'); b.textContent = save.settings.muted ? 'SOUND OFF' : 'SOUND ON'; b.setAttribute('aria-pressed', String(save.settings.muted)); }
-
-// ---------------------------------------------------------------- chambers
-registerBuilder('sign', (e) => {
-  const n = S.idx + 1, L = S.L, tex = signTexture(L.escape ? 'X' : n, TRIALS, L.name, L.icons);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12 }));
-  m.position.copy(V3(e.p)); m.lookAt(m.position.clone().add(V3(e.face))); root.group.add(m);
-  return { e, update() {} };
+// ---- events from the simulation ----
+Object.assign(on, {});
+const hook = (o) => { for (const k in o) on[k] = o[k]; };
+hook({
+  open(i, f, o) { sound.fire(i); sound.open(i); if (o && fx) { const m = dev.lensPoint(V()); fx.bolt(m, f.c, GATE_COL[i], i); dev.fire(i, true); } },
+  miss(i, o, p, h) { sound.miss(); const m = dev.lensPoint(V()); fx.bolt(m, p, GATE_COL[i], i); dev.fire(i, false); if (h) { const n = V(h.axis === 'x' ? h.sign : 0, h.axis === 'y' ? h.sign : 0, h.axis === 'z' ? h.sign : 0); for (let j = 0; j < 14; j++) view.sparks.spawn(p.x, p.y, p.z, n.x * 2 + (Math.random() - 0.5) * 3, n.y * 2 + (Math.random() - 0.3) * 3, n.z * 2 + (Math.random() - 0.5) * 3, GATE_COL[i].clone().multiplyScalar(5), 0.013, 0.4, -7, 1); } },
+  cross(g, v) { sound.cross(v); }, step() { sound.step(); }, land(v) { sound.land(v); }, thud(v) { sound.thud(v); world.sun.shadow.needsUpdate = true; }, plate(v) { sound.clunk(v); if (v) sound.bell(); sound.door(); }, device() { sound.clunk(1); sound.bell(); sound.door(); }, grab() { sound.tone(180, 260, 0.2, 0.2, 'triangle'); }, drop() { sound.tone(240, 150, 0.15, 0.18, 'triangle'); },
+  wheel(v) { if (v) sound.bell(); }, doorStop() { sound.clunk(0); }, splash(p) { sound.splash(); fx.burst(V(p.x, WATER, p.z), V(0, 1, 0), [0.6, 0.66, 0.62], 70, 4); world.W.uDrip.value.set(p.x, p.z, 1.4, 0); fadeTo = 1; }, washed() { fadeTo = 0; fade = 1; }, returned() { sound.clunk(1); }, jump() { sound.noise(0.1, 0.1, 700, 300); },
+  done() { sound.bell(); endT = 0.01; }
 });
+void washed;
 
-function loadChamber(i, opts = {}) {
-  S.idx = i; const L = CHAMBERS[i]; S.L = L;
-  release(); clearProps(); resetGates(); clearBeams(); clearGel(); clearEnts(); clearEffects(); stopLoops('');
-  hud.clearCaptions();
-  world.build(L);
-  setOutdoor(!!L.sky);
-  fitSun(world.bounds.min, world.bounds.max);
-  buildEnts(L);
-  for (const g of L.gates || []) { const n = V3(g.n); placeGate(g.i, V3(g.c), n, g.up ? V3(g.up) : gateUp(n, new THREE.Vector3(0, 0, -1)), { fixed: true, instant: true }); }
-  spawnPlayer(L.spawn.p, (L.spawn.yaw || 0) * Math.PI / 180);
-  S.gun = L.gun ?? 2; vmMode(S.gun);
-  S.pending = [null, null];
-  if (!L.escape || (L.part === 1 && !opts.keepEscape)) { S.escapeT0 = 0; S.escapeShots = 0; } // escape time adds up across its parts
-  S.time = 0; S.shots = 0; S.acc = 0; S.clock = false; S.deadT = 0; S.doneT = 0; S.after = null; S.teleports = 0; S.saidSig.clear(); S.failSaid = 0; S.idleT = 0; S.startT = 0;
-  player.health = 100; hud.vignette(0);
-  audio.mode = L.escape ? 'tense' : 'calm';
-  if (S.demo) S.bot = makeBot(botSteps(L), botApi); else S.bot = null;
-  if (!opts.quiet) {
-    S.mode = 'play'; G.vmScene.visible = true;
-    hud.showHUD(true); hud.trialTag(L.escape ? 'UNSCHEDULED · ' + L.name.toUpperCase() : `TRIAL ${String(i + 1).padStart(2, '0')} · ${L.name.toUpperCase()}`);
-    if (!L.escape || L.part === 1) hud.card(L.escape ? 'X' : i + 1, TRIALS, L.name, L.icons);
-    tally('start', L, { delay: 1.2 });
-    save.last = i; persist();
-  }
-  hud.setGates(false, false, S.gun);
-}
-
-function startChamber(i, demo = false) {
-  initAudio();
-  S.demo = demo;
-  hud.hideMenus(); hud.fade(true);
-  setTimeout(() => { loadChamber(i); hud.fade(false); if (!demo) lockPointer(canvas); }, 350);
-}
-function next() {
-  const n = S.idx + 1;
-  if (n >= CHAMBERS.length) { toMenu(); return; }
-  startChamber(n, S.demo);
-}
-function toMenu() {
-  S.mode = 'menu'; S.demo = false; S.bot = null; hud.showHUD(false); unlockPointer();
-  loadChamber(0, { quiet: true }); menuPose(); S.mode = 'menu';
-  hud.showMenu('menu'); refreshMenu(); $('#credits').hidden = true;
-}
-function menuPose() {
-  const b = player.body; b.position.set(3.2, 0.9, 3.4); b.velocity.set(0, 0, 0);
-  player.prev.set(3.2, 0.9, 3.4); player.cur.copy(player.prev);
-  player.yaw = 0.62; player.pitch = -0.04; player.residual.identity();
-  G.vmScene.visible = false; S.menuYaw = 0;
-}
-function pause() { if (S.mode !== 'play') return; S.mode = 'pause'; unlockPointer(); $('#pause-sub').textContent = S.L.name; hud.showMenu('pause'); }
-function resume() { hud.hideMenus(); S.mode = 'play'; if (!S.demo) lockPointer(canvas); }
-function refreshMenu() {
-  const n = completedCount(), nextIdx = CHAMBERS.findIndex((c) => !(c.part > 1) && !save.done[c.id]);
-  const idx = nextIdx < 0 ? 0 : nextIdx;
-  $('#b-continue').firstChild.textContent = n ? 'Continue ' : 'Begin testing ';
-  $('#b-continue-sub').textContent = nextIdx < 0 ? 'all trials complete' : `trial ${idx + 1}: ${CHAMBERS[idx].name}`;
-  $('#b-trials-sub').textContent = `${n} / ${CHAMBERS.filter((c) => !(c.part > 1)).length} complete`;
-  S.contIdx = idx;
-}
-
-function wireMenus() {
-  $('#b-continue').onclick = () => startChamber(S.contIdx || 0);
-  $('#b-trials').onclick = () => { hud.buildSelect(CHAMBERS, (i) => startChamber(i)); hud.showMenu('select'); };
-  $('#b-settings').onclick = () => hud.showMenu('settings');
-  $('#b-demo').onclick = () => startChamber(S.contIdx && S.contIdx < CHAMBERS.length ? S.contIdx : 0, true);
-  $('#p-resume').onclick = () => resume();
-  $('#p-restart').onclick = () => { hud.hideMenus(); loadChamber(S.idx); if (!S.demo) lockPointer(canvas); };
-  $('#p-trials').onclick = () => { hud.buildSelect(CHAMBERS, (i) => startChamber(i)); hud.showMenu('select'); };
-  $('#p-settings').onclick = () => hud.showMenu('settings');
-  $('#p-menu').onclick = () => toMenu();
-  $('#d-next').onclick = () => next();
-  $('#d-retry').onclick = () => startChamber(S.idx);
-  $('#d-trials').onclick = () => { hud.buildSelect(CHAMBERS, (i) => startChamber(i)); hud.showMenu('select'); };
-  $('#n-demo').onclick = () => startChamber(0, true);
-  $('#n-touch').onclick = () => { bindTouch($('#touch')); startChamber(S.contIdx || 0); };
-  $('#mute').onclick = () => { initAudio(); toggleMute(); };
-  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => { const p = hud.menuBack(); if (!p) { if (S.mode === 'pause') hud.showMenu('pause'); else if (S.mode === 'done') hud.showMenu('done'); else hud.showMenu('menu'); } };
-  addEventListener('keydown', (e) => { if (e.code === 'Escape' && S.demo && S.mode === 'play') toMenu(); });
-  canvas.addEventListener('mousedown', () => { if (S.demo && S.mode === 'play') toMenu(); });
-}
-
-// ---------------------------------------------------------------- hooks: gates, props, mechanisms -> sound/fx/captions
-function wireHooks() {
-  gateOn.open = (g) => { fx('gateOpen', g.c, g.n, { ...g, color: COLORS[g.i].getHex() }); sfx('open', g.c, { i: g.i }); };
-  gateOn.close = (g, moved) => { fx('gateClose', g.c, g.n, { ...g, color: COLORS[g.i].getHex() }); sfx('close', g.c); };
-  gateOn.fail = (p, n, i) => { if (p) fx('fail', p, n, COLORS[i].getHex()); sfx('fail', p); vmNope(); if (S.failSaid++ === 0) tally('fail', S.L); };
-  gateOn.teleport = (t, i) => {
-    if (t.isPlayer) { S.teleports++; sfx('teleport'); } else sfx('teleport', t.body.position, { vol: 0.5 });
-  };
-  propHooks.pickup = (pr) => sfx('pickup', pr.body.position);
-  propHooks.drop = (pr, thrown) => sfx(thrown ? 'throw' : 'drop', pr.body.position);
-  propHooks.impact = (pr, v) => sfx('impact', pr.body.position, { v });
-  propHooks.fizzle = (pr) => { fx('fizzle', new THREE.Vector3().copy(pr.body.position)); sfx('fizzle', pr.body.position); if (!S.fizzleSaid) { S.fizzleSaid = 1; tally('fizzleBlock', S.L, { delay: 0.5 }); } };
-  ev.say = (k, now) => tally(k, S.L, now ? { now: true } : undefined);
-  ev.sfx = (n, p) => sfx(n, p);
-  ev.fx = (k, p, n, x) => fx(k, p, n, x);
-  ev.die = (kind) => die(kind);
-  ev.goal = () => complete();
-  ev.checkpoint = (c) => { S.checkpoint = c; };
-  ev.burn = (dt, dir) => {
-    if (!player.alive) return;
-    player.health -= 70 * dt; S.hurtT = 1.0;
-    if (dir) { const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(); const pb = player.body.position; const pv = player.body.velocity; pv.x += side.x * 40 * dt * Math.sign(side.x * pv.x + side.z * pv.z || 1); pv.z += side.z * 40 * dt * Math.sign(side.x * pv.x + side.z * pv.z || 1); }
-    if (Math.random() < 0.3) sfx('burn');
-    if (!S.burnSaid) { S.burnSaid = 1; tally('burn', S.L); }
-    if (player.health <= 0) die('laser');
-  };
-  player.onFootstep = (v) => { const m = player.groundBody && player.groundBody.box && player.groundBody.box.s === 'M'; sfx('step', null, { metal: m, vol: Math.min(1, v / 4.6) }); };
-  player.onLand = (v) => { sfx('land', null, { v }); if (v > 6) fx('land', new THREE.Vector3(player.body.position.x, player.body.position.y - CENTER_H, player.body.position.z)); };
-  player.onJump = () => sfx('jump');
-  hud.hud.onCaption = (t) => sfx('blip', null, { len: t.length });
-}
-
-function die(kind) {
-  if (!player.alive || S.mode !== 'play') return;
-  player.alive = false; S.deadT = 1.4; release();
-  sfx('die'); hud.vignette(1);
-  tally(kind === 'acid' ? 'acid' : kind === 'laser' ? 'laser' : 'die', null, { now: true, delay: 0.3 });
-}
-function complete() {
-  if (S.mode !== 'play' || S.doneT) return;
-  S.doneT = 0.001; S.clock = false;
-  const L = S.L;
-  // follow-ups run on the simulation clock (S.after, counted down in step): pausing delays them instead of losing them
-  if (L.escape && L.next) { S.escapeT0 += S.time; S.escapeShots += S.shots; hud.fade(true); S.after = { t: 0.6, fn: () => { loadChamber(S.idx + 1); hud.fade(false); } }; return; }
-  const rid = L.recordAs || L.id; // the escape's record lives on its first part
-  const flags = S.demo ? { first: !save.done[rid] } : record(rid, S.escapeT0 !== undefined && L.escape ? S.time + S.escapeT0 : S.time, S.shots + (L.escape ? S.escapeShots || 0 : 0));
-  if (!S.demo) { try { window.Arcade && Arcade.saveBest(completedCount()); } catch (e) { /* lobby helper missing */ } }
-  sfx('complete');
-  tally('done', L, L.escape ? { now: true } : undefined); // the sign-off on the roof cuts in over any queued lines
-  if (L.escape) { S.after = { t: 8, fn: credits }; return; } // time on the roof while TALLY signs off
-  if (S.demo) { S.after = { t: 2.6, fn: next }; return; }
-  S.after = { t: 1.5, fn: () => {
-    S.mode = 'done'; unlockPointer();
-    hud.fillDone(L, S.idx, CHAMBERS.filter((c) => !(c.part > 1)).length, S.time, S.shots, flags, line(flags.newTime && !flags.first ? 'record' : 'quips'), S.idx + 1 < CHAMBERS.length);
-    hud.showMenu('done');
-  } };
-}
-function credits() {
-  S.mode = 'credits'; unlockPointer(); hud.showHUD(false);
-  hud.rollCredits(CREDITS, () => toMenu());
-}
-const CREDITS = `<h3>双门 TWIN GATE</h3><p>An original game for Coin Slot Arcade.</p>
-<h3>EVALUATION</h3><p>TALLY, evaluation system<br>Hinge Laboratories (defunct, as of now)</p>
-<h3>THANKS</h3><p>The Weighted Test Blocks, all of them<br>The light panels, for their patience<br>You, for leaving</p>
-<h3>TALLY'S FINAL NOTE</h3><p>"Candidate departed without completing the exit survey.<br>Recommendation: none. Status: outside.<br>I will keep the light on. It is on a timer anyway."</p>
-<h3>MADE WITH</h3><p>three.js · cannon-es · WebAudio<br>every texture, sound and line generated in code</p><p style="margin-top:40px;opacity:.6">click to return</p>`;
-
-// ---------------------------------------------------------------- the device
-const _dir = new THREE.Vector3(), _mz = new THREE.Vector3();
-function eye() { return playerView(S.alpha, 0, false); }
-function fire(i) {
-  if (S.mode !== 'play' || !player.alive) return false;
-  if (hold.prop) { if (i === 0) { const v = eye(); release(_dir.set(0, 0, -1).applyQuaternion(v.quat).clone()); } else release(); return false; }
-  if (S.gun === 0 || (S.gun === 1 && i === 1) || gates[i].fixed) { vmNope(); sfx('nope'); return false; }
-  const v = eye(); const o = v.pos.clone(), d = _dir.set(0, 0, -1).applyQuaternion(v.quat).clone();
-  vmFire(i); sfx('fire', null, { i });
-  const ok = shoot(i, o, d, v.quat);
-  if (ok) S.shots++;
-  return ok;
-}
-// Gate shot: instant ray, through linked gates; grids stop it; props and bridges don't.
-function shoot(i, o, d, q) {
-  // the other gate's shot still in flight lands now, so this gate's fit keeps clear of it (two quick shots at one
-  // spot used to open two overlapping gates)
-  const po = S.pending[1 - i]; if (po) { S.pending[1 - i] = null; placeGate(1 - i, po.c, po.n, po.u); }
-  const gridT = gridTargets();
-  // hops: 0 — a shot that meets a linked gate fizzles there instead of passing through
-  const segs = castThrough(o, d, 250, { targets: [...rayTargets(), ...gridT], hops: 0 });
-  const last = segs[segs.length - 1], h = last.hit;
-  const muzzle = _mz.set(0.22, -0.2, -0.7).applyQuaternion(q || new THREE.Quaternion()).add(o).clone();
-  fx('tracer', segs.length > 1 ? muzzle : muzzle, null, { to: segs[0].b, color: COLORS[i].getHex() });
-  if (!h || !h.box || h.box.s !== 'W') { gateOn.fail(last.b, h && h.normal, i); return false; }
-  const up = gateUp(h.normal, last.b.clone().sub(last.a).normalize());
-  const fit = fitGate(i, h.point, h.normal, up);
-  if (!fit) { gateOn.fail(h.point, h.normal, i); return false; }
-  // the hit is decided now; the gate opens when the shot "arrives" (distance / 57 m/s, at most 0.5 s)
-  S.pending[i] = { t: Math.min(0.5, h.t / 57), c: fit.c, n: h.normal.clone(), u: fit.u };
-  return true;
-}
-function pendingStep(dt) {
-  for (let i = 0; i < 2; i++) { const p = S.pending[i]; if (!p) continue; p.t -= dt; if (p.t <= 0) { S.pending[i] = null; placeGate(i, p.c, p.n, p.u); } }
-}
-function gridTargets() {
-  return ents.filter((o) => o.type === 'grid' && o.on).map((g) => ({ hit(o, d, m) {
-    const c = (g.thin === 'x' ? (g.mn.x + g.mx.x) : (g.mn.z + g.mx.z)) / 2, oa = g.thin === 'x' ? o.x : o.z, da = g.thin === 'x' ? d.x : d.z;
-    if (Math.abs(da) < 1e-6) return null; const t = (c - oa) / da; if (t < 0 || t > m) return null;
-    const p = o.clone().addScaledVector(d, t); if (!g.inSpan(p, 0)) return null;
-    return { t, point: p, normal: new THREE.Vector3(), grid: true };
-  } }));
-}
-function use() {
-  if (S.mode !== 'play' || !player.alive) return;
-  if (hold.prop) { release(); return; }
-  const v = eye(), d = _dir.set(0, 0, -1).applyQuaternion(v.quat).clone();
-  if (useEntity(v.pos, d)) return;
-  if (!tryPickup(v.pos, d)) sfx('nope');
-}
-
-// ---------------------------------------------------------------- simulation
-const botApi = {
-  eye: () => eye().pos.clone(), fire: (i) => fire(i), use: () => use(), jump: () => { player.keys.jump = true; },
-  teleports: () => S.teleports, gate: (i) => gates[i],
-  num: (expr) => { try { return +new Function('d', 'S', 'sig', 'player', 'return ' + expr)(window.__debug, S, sig, player); } catch (e) { return NaN; } },
-  test: (expr) => { try { return !!new Function('d', 'S', 'sig', 'player', 'return ' + expr)(window.__debug, S, sig, player); } catch (e) { return false; } },
-};
-function step(dt) {
-  if (S.bot) { S.bot.step(dt); Object.assign(player.keys, player.botKeys || { f: 0, b: 0, l: 0, r: 0 }); }
-  else Object.assign(player.keys, S.mode === 'play' ? moveAxes() : { f: 0, b: 0, l: 0, r: 0 });
-  // the entry door opens after the title card; the clock starts with it
-  S.startT += dt; if (S.startT > 1.1 && !sig.get('start')) { sig.set('start', true); S.clock = true; }
-  pendingStep(dt);
-  beforeStep();
-  playerPreStep(dt);
-  if (hold.prop) { const v = eye(); holdStep(dt, v.pos, _dir.set(0, 0, -1).applyQuaternion(v.quat), player.yaw + Math.PI); }
-  mechStep(dt);
-  phys.world.step(dt);
-  afterStep();
-  playerPostStep(dt);
-  propsPostStep();
-  mechFrame(dt, S.t);
-  beamsFrame(dt, S.t);
-  gelStep(dt);
-  // lines tied to signals turning on for the first time
-  // ('start' is also the entry door's signal; its line is queued by loadChamber, not here)
-  for (const [k, v] of sig) if (v && !S.saidSig.has(k)) { S.saidSig.add(k); if (S.L.say[k] && k !== 'start') tally(k, S.L); }
-  // health regenerates after a moment out of the beam
-  S.hurtT = Math.max(0, S.hurtT - dt); if (S.hurtT <= 0 && player.alive) player.health = Math.min(100, player.health + 40 * dt);
-  if (player.alive && player.body.position.y < world.bounds.min.y - 5) die('fall');
-  if (S.clock && !S.doneT) S.time += dt;
-  if (S.deadT > 0) { S.deadT -= dt; if (S.deadT <= 0) { loadChamber(S.idx); } }
-  if (S.after && (S.after.t -= dt) <= 0) { const f = S.after.fn; S.after = null; f(); }
-}
-
-function look() {
-  if (S.bot) { input.lookX = input.lookY = 0; return; }
-  const k = 0.0022 * S.sens;
-  player.yaw -= input.lookX * k; player.pitch -= input.lookY * k * (S.invert ? -1 : 1);
-  player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch));
-}
-
-const _cq = new THREE.Quaternion();
-function visuals(dt) {
-  updateGates(dt, S.t);
-  updateProps(dt, S.alpha);
-  updateAvatar(S.alpha);
-  gelFrame();
-  // camera
-  const v = playerView(S.alpha, dt, S.bob && S.mode === 'play');
-  if (S.mode === 'menu') { S.menuYaw += dt * 0.12; v.quat.premultiply(_cq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(S.menuYaw) * 0.1)); }
-  G.camera.position.copy(v.pos); G.camera.quaternion.copy(v.quat);
-  if (S.freeCam) { G.camera.position.fromArray(S.freeCam[0]); G.camera.lookAt(...S.freeCam[1]); } // debug close-ups
-  const kick = Math.max(0, Math.min(14, (v.speed - 9) * 0.8));
-  const fov = S.fov + kick;
-  if (Math.abs(G.camera.fov - fov) > 0.01) { G.camera.fov += (fov - G.camera.fov) * Math.min(1, dt * 5); G.camera.updateProjectionMatrix(); }
-  G.camera.updateMatrixWorld(true);
-  setListener(v.pos, v.quat);
-  updateEffects(dt, G.camera);
-  // gate motes drifting out of open gates, laser sparks
-  for (const g of gates) if (g.open && Math.random() < dt * 14) { const a = Math.random() * 6.283; fx('mote', g.c.clone().addScaledVector(g.r, Math.cos(a) * g.a * 0.95).addScaledVector(g.u, Math.sin(a) * g.b * 0.95), g.n, COLORS[g.i].getHex()); }
-  for (const h of laserHits) if (Math.random() < 0.6) fx('spark', h.p, h.n);
-  // looping sounds
-  lasers.forEach((L, k) => loop('laser' + k, 'laser', L.p, L.on ? 0.55 : 0));
-  bridges.forEach((b, k) => loop('bridge' + k, 'bridge', b.p, b.on ? 0.5 : 0));
-  loop('wind', 'wind', null, Math.max(0, Math.min(0.5, (v.speed - 8) / 30)));
-  // hud
-  if (S.mode === 'play' || S.mode === 'pause') {
-    hud.setGates(gates[0].open, gates[1].open, S.gun); hud.setHolding(!!hold.prop);
-    hud.stats(S.time + (S.L.escape ? S.escapeT0 : 0), S.shots + (S.L.escape ? S.escapeShots : 0));
-    hud.vignette(player.alive ? (1 - player.health / 100) * 0.9 : 1);
-    hud.speedFx((v.speed - 10) / 14);
-    hud.prompt(S.bot ? '' : promptText());
-  }
-  hud.updateHUD(dt);
-  updateViewmodel(dt, input.lookX, input.lookY, player.bobT, player.bobAmt, !!hold.prop, S.t, player.land);
-}
-let promptCache = { t: 0, txt: '' };
-function promptText() {
-  const E = input.touch ? 'USE' : 'E'; // name the control the player actually has
-  if (hold.prop) return `<kbd>${E}</kbd>drop &nbsp; <kbd>${input.touch ? 'JADE' : 'click'}</kbd>throw`;
-  promptCache.t -= 1; if (promptCache.t > 0) return promptCache.txt;
-  promptCache.t = 6;
-  const v = eye(), d = _dir.set(0, 0, -1).applyQuaternion(v.quat).clone();
-  let txt = '';
-  for (const pr of props) { if (pr.fizzleT) continue; const h = rayProp(pr, v.pos, d, 2.4); if (h) { txt = `<kbd>${E}</kbd>pick up`; break; } }
-  if (!txt) for (const o of ents) if (o.usable && o.rec && rayBox(v.pos, d, o.rec, 2.4)) { txt = `<kbd>${E}</kbd>press`; break; }
-  promptCache.txt = txt; return txt;
-}
-
-function render() {
-  G.scene.updateMatrixWorld();
-  G.renderer.shadowMap.needsUpdate = true;
-  renderGateViews(G.camera);
-  G.composer.render();
-}
-
-let last = performance.now();
-function frame(now) {
-  requestAnimationFrame(frame);
-  if (S.manual) return;
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  tick(dt);
-  adaptQuality(dt * 1000);
-}
+// ---- frame ----
+const E = { p: V(), q: new THREE.Quaternion(), via: -1 }, tmpM = new THREE.Matrix4(), one = V(1, 1, 1); let shadowKey = '';
 function tick(dt) {
-  S.t += dt;
-  if (S.mode === 'play') {
-    look();
-    S.acc += dt;
-    let n = 0; while (S.acc >= STEP && n < 12) { step(STEP); S.acc -= STEP; n++; }
-    if (n === 12) S.acc = 0;
-    S.alpha = S.acc / STEP;
-  }
-  visuals(dt);
-  input.lookX = input.lookY = 0;
-  render();
+  const k = inp.keys; if (!runningBot) { cmd.x = clamp((k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + inp.jx, -1, 1); cmd.z = clamp((k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) - inp.jy, -1, 1); }
+  if (!S.done) { pl.yaw -= inp.mx * 0.0021 * sens; pl.pitch = clamp(pl.pitch - inp.my * 0.0021 * sens, -1.5, 1.5); }
+  acc += dt; let n = 0; while (acc >= STEP && n++ < 12) { simStep(STEP); acc -= STEP; } if (n >= 12) acc = 0;
+  const p = pl.v.length(); dev.update(dt, stage.time, { dx: inp.mx, dy: inp.my, speed: pl.ground ? Math.hypot(pl.v.x, pl.v.z) : 0, vy: pl.ground ? 0 : pl.v.y, strafe: cmd.x, hold: weight.held, on: S.device, open: gates.map((g) => +g.open), block: near() }); void p; inp.mx = inp.my = 0;
+  hud(dt); if (endT) { endT += dt; if (endT > 2.2) finish(); }
 }
+function near() { eye(E, 0); const d = V(0, 0, -1).applyQuaternion(E.q), h = ray(E.p, d, 1.2); return h ? clamp((0.75 - h.t) / 0.5, 0, 1) : 0; }
+function place(dt) { // camera, moving parts and their images on the other side of a gate
+  const cam = stage.camera; if (!detached) { eye(E, still ? 0.2 : 1); cam.position.copy(E.p); cam.quaternion.copy(E.q); const sp = clamp((pl.v.length() - 7) / 12), f = (innerWidth < innerHeight ? 84 : 74) + (still ? 0 : sp * 9); if (Math.abs(cam.fov - f) > 0.05) { cam.fov += (f - cam.fov) * (dt ? Math.min(1, dt * 7) : 1); cam.updateProjectionMatrix(); } } cam.updateMatrixWorld();
+  const D = world.dyn, w = D.weight; w.position.copy(weight.p); w.quaternion.copy(weight.q); D.weight2.visible = false; if (linked()) for (const g of gates) if (g.inside(weight.p, 0.4) && Math.abs(g.dist(weight.p)) < 0.9) { D.weight2.visible = true; xfPoint(g.i, weight.p, D.weight2.position); xfQuat(g.i, weight.q, D.weight2.quaternion); }
+  D.doors.forEach((g, i) => { g.position.y = doors[i].y0 + doors[i].h * S.doors[i] * 0.97; }); D.plate.position.y = 3.22 - S.pressed * 0.035; D.wheel.rotation.z = S.angle; D.tach.userData.set(S.spin + (S.spin > 0.02 ? Math.sin(stage.time * 21) * 0.006 : 0)); D.scale.userData.set(S.pressed * 0.62); D.bulbs.forEach((b, i) => b.material.color.setRGB(...(S.pressed * 8 > i + 0.5 ? [7, 3.4, 1] : [0.13, 0.07, 0.03])));
+  diver.position.set(pl.p.x + pl.shift.x, pl.p.y - 0.9 + pl.shift.y, pl.p.z + pl.shift.z); diver.rotation.set(0, pl.yaw, 0); diver.userData.dev.visible = S.device; diver.userData.spare.visible = !S.device; diver.userData.cores.forEach((m, i) => { m.uniforms.t.value = stage.time + i * 4; }); diver.userData.shadow.visible = !!pl.ground; view.self = mode === 'menu' ? null : { position: V(pl.p.x, pl.p.y + 0.6, pl.p.z) }; diver.visible = !(mode === 'menu' && !S.device); stage.camera.layers[mode === 'menu' ? 'enable' : 'disable'](2);
+  const key = S.doors.map((v) => v.toFixed(2)).join() + weight.p.toArray().map((v) => v.toFixed(1)).join() + Math.round(S.angle * 3); if (key !== shadowKey) { shadowKey = key; world.sun.shadow.needsUpdate = true; }
+  if (dev) { dev.root.parent.position.copy(cam.position); dev.root.parent.quaternion.copy(cam.quaternion); dev.root.parent.visible = mode !== 'menu' && !detached && !S.done; dev.root.parent.updateMatrixWorld(true); }
+}
+const baseAO = 0.85;
+function draw(dt) {
+  U.uTime.value = still ? stage.time * 0.35 : stage.time; const W = world.W.uDrip.value; W.w += dt; if (fx.drop && W.w > 0.8) { W.set(fx.drop[0], fx.drop[1], fx.drop[2], 0); fx.drop = null; }
+  place(dt); const c = stage.camera; view.update(dt, c.position); fx.update(dt, stage.time, S, c.position, stage.h * stage.renderer.getPixelRatio() * 1.6); stage.renderer.shadowMap.autoUpdate = true; U.uSunMat.value.copy(world.sun.shadow.matrix);
+  U.uHand.value = smooth(0.1, 1.5, view.near); view.probe(dt); view.render(c); world.mirror.enabled = c.position.y < 11; world.mirror.update(); stage.ao.blendIntensity = baseAO * smooth(0.15, 1.6, view.near); stage.render(dt);
+  fade += clamp(fadeTo - fade, -dt * 2.2, dt * 1.7); style0();
+  if (sound.c) { const q = pl.p, j = S.jetHit, dj = j ? j.p.distanceTo(q) : 40, dw = Math.hypot(q.x - 7, q.z - 15); sound.level(sound.jet, 0.3 / (1 + dj * 0.35)); sound.level(sound.low, 0.35 / (1 + dj * 0.3)); sound.level(sound.hum, S.spin * 0.22 / (1 + dw * 0.09), 24 + S.spin * 32); gates.forEach((g, i) => sound.level(sound.gate[i], g.open ? 0.035 / (1 + g.c.distanceToSquared(q) * 0.5) : 0)); }
+}
+let slow = 0;
+function frame(now) {
+  requestAnimationFrame(frame); const raw = Math.min(0.25, (now - last) / 1000 || 0.016), dt = Math.min(0.05, raw); last = now; if (document.hidden || manual) return;
+  if (mode === 'play') tick(dt); else if (mode === 'menu') idle(); else { slow += raw; if (slow < 0.25) return; slow = 0; draw(0); return; } draw(dt); if (tierWas !== stage.tier) { tierWas = stage.tier; view.resize(); }
+}
+let tierWas = -1;
+// The menu looks across the canal at the diver, standing by the first pair of gates.
+const SHOT = { a: [3.5, 1.15, 6.1], b: [8.1, 1.42, 2.7], fov: 50 };
+function idle() { const t = still ? 0 : stage.time, a = Math.sin(t * 0.11), c = stage.camera, tall = innerWidth < innerHeight; detached = true; c.position.set(SHOT.a[0] + a * 0.22, SHOT.a[1] + Math.sin(t * 0.17) * 0.05, SHOT.a[2] + a * 0.12); c.lookAt(SHOT.b[0] - (tall ? 0 : 0.9), SHOT.b[1] - (tall ? 1.75 : 0), SHOT.b[2] - (tall ? 0 : 0.9)); const f = tall ? 74 : SHOT.fov; if (c.fov !== f) { c.fov = f; c.updateProjectionMatrix(); } }
+function menuScene() { reset(); fx.clear(); S.device = true; gates.forEach((g) => { g.age = 9; }); pl.p.set(8.15, 0.901, 3.55); pl.yaw = 1.05; simStep(STEP); S.doors[0] = 1; }
+function look(x, y, z) { eye(E, 0); pl.residual.identity(); pl.yaw = Math.atan2(-(x - E.p.x), -(z - E.p.z)); pl.pitch = Math.atan2(y - E.p.y, Math.hypot(x - E.p.x, z - E.p.z)); }
 
-// ---------------------------------------------------------------- debug hook (verification harness)
-window.__debug = {
-  S, G, player, gates, props, world, phys, hold, sig, ents, CHAMBERS, THREE, lasers, bridges,
-  manual(on = true) { S.manual = on; },
-  load(i, demo = false) { S.demo = demo; hud.hideMenus(); loadChamber(i); S.mode = 'play'; },
-  // advance the simulation by `sec` of fixed steps (and draw one frame at the end if `draw`)
-  step(sec = 1 / 60, draw = true) { const n = Math.max(1, Math.round(sec / STEP)); for (let k = 0; k < n; k++) { S.t += STEP; if (S.mode === 'play') step(STEP); } S.alpha = 0; if (draw) { visuals(sec); render(); } },
-  render(dt = 1 / 60) { visuals(dt); render(); },
-  // run the chamber's scripted solution; resolves to { ok, time, log }
-  solve(i, maxSec = 180) { return this.solveSteps(i, botSteps(CHAMBERS[i]), maxSec); },
-  solveSteps(i, steps, maxSec = 180, trace = null) {
-    this.load(i); S.bot = makeBot(steps, botApi);
-    let sim = 0, k = 0;
-    while (sim < maxSec) {
-      S.t += STEP; step(STEP); sim += STEP;
-      if (trace && k++ % 6 === 0 && S.bot.i >= trace.from) (trace.rows = trace.rows || []).push([S.bot.i, ...this.body().p.map((v) => +v.toFixed(2)), ...this.body().v.map((v) => +v.toFixed(1))].join(' '));
-      if (S.doneT) return { ok: true, sim: +sim.toFixed(2), time: +S.time.toFixed(2), shots: S.shots, log: S.bot.log };
-      if (S.bot.failed) return { ok: false, sim: +sim.toFixed(2), why: S.bot.failed, log: S.bot.log, pos: this.body().p };
-      if (!player.alive && S.deadT > 1.3) return { ok: false, sim, why: 'died', log: S.bot.log, pos: this.body().p };
-    }
-    return { ok: false, sim, why: 'timeout', log: S.bot.log, pos: this.body().p };
-  },
-  bot(i) { this.load(i); S.bot = makeBot(botSteps(CHAMBERS[i]), botApi); return S.bot; },
-  pose(p, yawDeg = null, pitchDeg = 0) {
-    const b = player.body; b.position.set(p[0], p[1] + CENTER_H, p[2]); b.velocity.set(0, 0, 0);
-    player.prev.set(b.position.x, b.position.y, b.position.z); player.cur.copy(player.prev);
-    if (yawDeg !== null) player.yaw = yawDeg * Math.PI / 180; player.pitch = pitchDeg * Math.PI / 180; player.residual.identity(); player.up.set(0, 1, 0);
-  },
-  lookAt(x, y, z) { const e = eye().pos; const dx = x - e.x, dy = y - e.y, dz = z - e.z; player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2(dy, Math.hypot(dx, dz)); player.residual.identity(); },
-  fire: (i) => fire(i),
-  shootAt(i, x, y, z) { this.lookAt(x, y, z); return fire(i); },
-  place(i, c, n, up) { const N = V3(n); placeGate(i, V3(c), N, up ? V3(up) : gateUp(N, new THREE.Vector3(0, 0, -1)), { instant: true }); },
-  close: (i) => closeGate(i),
-  use: () => use(),
-  keys(k) { input.keys.clear(); for (const c of k) input.keys.add(c); },
-  jump() { player.keys.jump = true; },
-  view() { const v = eye(); return { pos: v.pos.toArray(), quat: v.quat.toArray() }; },
-  // detached camera for close-ups (also shows the player's avatar); cam(null) restores the eye
-  cam(pos, target) { S.freeCam = pos ? [pos, target] : null; G.camera.layers[pos ? 'enable' : 'disable'](LAYER_AVATAR); },
-  body() { const b = player.body; return { p: [b.position.x, b.position.y, b.position.z], v: [b.velocity.x, b.velocity.y, b.velocity.z], yaw: player.yaw, pitch: player.pitch, grounded: player.grounded, alive: player.alive }; },
-  gateInfo() { return gates.map((g) => ({ open: g.open, c: g.c.toArray(), n: g.n.toArray(), u: g.u.toArray(), depth: g.depth })); },
-  xf: (i) => xfMatrix(i).elements.slice(),
-  stats: () => ({ ...gateStats, levels: gateStats.levels.slice(), q: { ...G.q }, calls: G.renderer.info.render.calls }),
-  signals: () => Object.fromEntries(sig),
-  linked,
-};
+// ---- states ----
+const focusOn = (id) => { if (!touch) $(id).focus({ preventScroll: true }); };
+function lock() { if (touch) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* not allowed here */ } }
+function play() { sound.start(); detached = null; reset(); fx.clear(); endT = 0; acc = 0; shadowKey = ''; fade = 1; fadeTo = 0; show('play'); stage.camera.fov = 1; place(0); lock(); }
+function resume() { sound.start(); show('play'); lock(); }
+function pause() { if (mode !== 'play' || endT) return; show('pause'); $('pauseP').textContent = `${chambers[S.chamber]}, ${clock(S.t)}`; if (sound.c) sound.c.suspend(); if (document.pointerLockElement) document.exitPointerLock(); focusOn('resume'); }
+function menu() { detached = true; menuScene(); fade = 1; fadeTo = 0; if (sound.c) sound.c.suspend(); show('menu'); $('best').textContent = best ? 'Best time ' + clock(best) : ''; focusOn('start'); }
+function finish() {
+  endT = 0; if (document.pointerLockElement) document.exitPointerLock(); const rec = !best || S.t < best; if (rec) { best = S.t; try { localStorage.setItem('twin-gate-best', best.toFixed(2)); } catch (e) { /* ignore */ } } window.Arcade.saveBest(Math.max(1, Math.round(3600 - S.t)));
+  $('endP').textContent = rec ? 'Your best time so far.' : 'Best time ' + clock(best) + '.'; $('stats').innerHTML = [['Time', clock(S.t)], ['Gates opened', S.gatesPlaced], ['Falls in the water', S.falls]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); show('end'); focusOn('again');
+}
+function mute() { sound.setMuted(!sound.muted); label(); } function label() { document.querySelectorAll('[data-mute]').forEach((b) => { b.textContent = sound.muted ? 'Sound off' : 'Sound on'; b.setAttribute('aria-pressed', String(!sound.muted)); }); }
 
-init();
+// ---- input ----
+let locked = false; document.addEventListener('pointerlockchange', () => { const n = !!document.pointerLockElement; if (locked && !n) pause(); locked = n; });
+addEventListener('blur', pause); document.addEventListener('visibilitychange', () => document.hidden && pause());
+addEventListener('mousemove', (e) => { if (mode === 'play' && locked) { inp.mx += clamp(e.movementX, -300, 300); inp.my += clamp(e.movementY, -300, 300); } });
+const shoot = (i) => { if (mode !== 'play') return; if (weight.held) drop(i ? 0 : 3.5); else fire(i); };
+canvas.addEventListener('mousedown', (e) => { if (mode !== 'play' || touch) return; if (!locked) { lock(); return; } if (e.button === 0) shoot(0); if (e.button === 2) shoot(1); }); addEventListener('contextmenu', (e) => { if (mode === 'play') e.preventDefault(); });
+addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (mode === 'play') { e.preventDefault(); pause(); } else if (mode === 'pause' && !e.repeat) resume(); return; } if (e.code === 'KeyM' && !e.repeat) mute(); if (mode !== 'play') return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault(); inp.keys[e.code] = true; if (e.repeat) return; if (e.code === 'Space') cmd.jump = true; if (e.code === 'KeyE' || e.code === 'KeyF') use(); if (e.code === 'KeyQ') shoot(0); if (e.code === 'KeyR') spawn(S.land);
+});
+addEventListener('keyup', (e) => { inp.keys[e.code] = false; });
+if (touch) {
+  document.body.classList.add('touch'); let st = null, lk = null; const stick = $('stick'), nub = $('nub');
+  canvas.addEventListener('pointerdown', (e) => { if (mode !== 'play') return; if (e.clientX < innerWidth * 0.45 && !st) { st = { id: e.pointerId, x: e.clientX, y: e.clientY }; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.classList.add('on'); } else if (!lk) lk = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  addEventListener('pointermove', (e) => { if (st && e.pointerId === st.id) { let x = (e.clientX - st.x) / 48, y = (e.clientY - st.y) / 48; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } inp.jx = x; inp.jy = y; nub.style.transform = `translate(${x * 34}px,${y * 34}px)`; } if (lk && e.pointerId === lk.id) { inp.mx += (e.clientX - lk.x) * 2.6; inp.my += (e.clientY - lk.y) * 2.6; lk.x = e.clientX; lk.y = e.clientY; } });
+  const up = (e) => { if (st && e.pointerId === st.id) { st = null; inp.jx = inp.jy = 0; nub.style.transform = ''; stick.classList.remove('on'); } if (lk && e.pointerId === lk.id) lk = null; }; addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  const tap = (id, f) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (mode === 'play') f(); }); tap('tA', () => shoot(0)); tap('tB', () => shoot(1)); tap('tJump', () => { cmd.jump = true; }); tap('tUse', () => use()); tap('tPause', pause);
+}
+$('start').onclick = play; $('resume').onclick = resume; $('restart').onclick = play; $('quit').onclick = menu; $('again').onclick = play; $('toMenu').onclick = menu; document.querySelectorAll('[data-mute]').forEach((b) => { b.onclick = mute; }); label(); $('sens').value = sens; $('sens').oninput = (e) => { sens = +e.target.value; try { localStorage.setItem('twin-gate-sens', sens); } catch (x) { /* ignore */ } };
+function resize() { stage.resize(innerWidth, innerHeight); view.resize(); }
+
+// ---- start ----
+let runningBot = false; const wait = () => new Promise((r) => setTimeout(r, 0));
+async function boot() {
+  const T = performance.now(), marks = {}, mark = (n) => { marks[n] = Math.round(performance.now() - T); }; await wait(); stage = new Stage(canvas, { fov: 74, near: 0.05, far: 140, exposure: 1.32, aoRadius: 0.55, aoIntensity: baseAO, bloom: { strength: 0.2, radius: 0.55, threshold: 1.25 }, lens: { vignette: 0.22, grain: 0.024, fringe: 0.001, contrast: 1.05, saturation: 1.03, tint: new THREE.Color(1, 0.995, 0.975) } });
+  stage.renderer.debug.checkShaderErrors = true; stage.camera.layers.enable(1); world = buildWorld(stage); mark('world'); await wait(); const lum = bake(); mark('bake'); await wait();
+  const rig = new THREE.Group(); stage.scene.add(rig); dev = buildDevice(); rig.add(dev.root); diver = buildDiver(); stage.scene.add(diver); { const b = diver.userData.spare; b.position.set(bench[0] - 0.02, bench[1] + 0.185, bench[2] + 0.02); b.rotation.set(0, 0.95, 0); b.scale.setScalar(1.25); stage.scene.add(b); } view = new GateView(stage, world); world.mirror.cam.layers.enable(2); fx = new Effects(stage); fx.onDrip = () => sound.drip();
+  mark('parts'); reset(); resize(); // the hall photographs itself once, for everything that shines
+  U.uSunMat.value.copy(world.sun.shadow.matrix); for (const s of [world.mirror]) s.uniforms.mirrorOn.value = 0; const pm = new THREE.PMREMGenerator(stage.renderer); diver.visible = rig.visible = false; stage.renderer.toneMapping = THREE.NoToneMapping; stage.scene.environment = pm.fromScene(stage.scene, 0.015, 0.1, 80, { position: V(9.8, 3.4, 12.2) }).texture; stage.renderer.toneMapping = THREE.ACESFilmicToneMapping; diver.visible = rig.visible = true; U.uEnvLum.value = Math.max(0.05, lum(9.8, 3.4, 12.2)); pm.dispose(); world.sun.shadow.needsUpdate = true;
+  mark('env'); addEventListener('resize', resize); menu(); mark('menu'); canvas.addEventListener('webglcontextrestored', () => location.reload());
+  window.__debug = { S, pl, weight, gates, stage, world, gv: view, fx, dev, U, get mode() { return mode; }, marks, built: Math.round(performance.now() - T), play() { manual = true; play(); fade = 0; style0(); }, pause, menu() { manual = true; menu(); fade = 0; }, resume, finish, live() { manual = false; detached = null; },
+    step(n = 1) { manual = true; for (let i = 0; i < n; i++) { stage.time += 1 / 60; if (mode === 'play') tick(1 / 60); else if (mode === 'menu') idle(); fx.update(1 / 60, stage.time, S, stage.camera.position, 700); } }, render(n = 1) { manual = true; for (let i = 0; i < n; i++) draw(1 / 60); return view.renders; },
+    view(p, t, fov = 60) { detached = true; const c = stage.camera; c.position.set(...p); c.up.set(0, 1, 0); c.lookAt(...t); c.fov = fov; c.updateProjectionMatrix(); }, eye() { detached = null; stage.camera.fov = 0; }, at(x, y, z, tx, ty, tz) { pl.p.set(x, y + 0.91, z); pl.v.set(0, 0, 0); pl.shift.set(0, 0, 0); look(tx, ty, tz); }, look, fire, use, press(x, z) { cmd.x = x; cmd.z = z; }, warp: spawn, landings,
+    solve(n, o = {}) { runningBot = true; const r = runBot(SOLUTION[n], o); runningBot = false; return { room: n, ...r, falls: S.falls, done: S.done }; }, solveAll(o) { const out = []; for (const n of chambers) { const r = this.solve(n, o); out.push([n, r.ok, r.time ?? r.why]); if (!r.ok) break; } return { out, done: S.done, time: +S.t.toFixed(1), gates: S.gatesPlaced, falls: S.falls }; }, runBot, SOLUTION, cmd, sim: { step: simStep, eye, viewQuat } };
+  setTimeout(() => { last = performance.now(); requestAnimationFrame(frame); }, 350);
+}
+void SUN; void tmpM; void one;
+boot().catch((e) => { console.error(e); $('loadT').textContent = 'This device could not start the 3D view.'; });

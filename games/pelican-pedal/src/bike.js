@@ -1,8 +1,8 @@
-// A pelican-sized single-speed roadster: lugged diamond frame in candy-red clearcoat,
-// chrome bars/fenders/cranks, 32-spoke 3-cross wheels on gum-wall tyres, a moving 1/2" chain.
+// A pelican-sized vintage roadster: lugged steel frame in chipped cherry enamel, nickel bars and cranks,
+// 32-spoke 3-cross wheels on gum-wall tyres, a running 1/2" chain, sprung leather saddle, brass bell, wicker basket.
 // Bike-local: origin on the ground under the bottom bracket, +z forward, +y up, +x left.
-import { THREE, V3, TAU, lerp, clamp, smooth, rng, canvas, dataTex, normalFromHeight, mesh, tubeGeo, tfbm, MAX_ANISO, bakeStatic } from './core.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { THREE, V3, V, TAU, mix as lerp, clamp, smooth, mesh, tubeGeo, bakeStatic, clean as stripUV, mergeGeometries, RoundedBoxGeometry, curveTube, canvasTexture, uvBox } from './lib.js';
+import { pbr, noise, fbm, lerp3 } from '../../../arcade/gfx/kit.js';
 
 // ---------------------------------------------------------------- geometry (metres)
 export const G = {
@@ -24,86 +24,42 @@ G.HT = G.HB.clone().addScaledVector(G.htAxis, 0.06);
 G.ST = G.BB.clone().addScaledVector(G.stAxis, 0.27);
 G.SP = G.ST.clone().addScaledVector(G.stAxis, 0.05);
 G.saddle = new V3(0, G.SP.y + 0.034, G.SP.z - 0.004);
-G.stem = G.HT.clone().addScaledVector(G.htAxis, 0.04);
-// the bars' reference point, where the clamp used to be: the bars drop back to the grips at the same place, which
-// the wings' IK pose was tuned to
-G.bars = new V3(0, 0.617, 0.474);
-
-// ---------------------------------------------------------------- textures
-function flakeNormal() {
-  const N = 256, R = rng(77), hts = new Float32Array(N * N);
-  for (let i = 0; i < N * N; i++) hts[i] = R();
-  return normalFromHeight(hts, N, N, 0.35);
-}
-function treadTextures() {
-  // u: around the wheel (1/12 of the circumference per tile), v: around the tyre section (v=0/1 is the crown)
-  const W = 128, H = 256, hts = new Float32Array(W * H), c = canvas(W, H), g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const v = y / H, a = Math.min(v, 1 - v) * 2; // 0 at the crown, 1 at the inner side
-    let h = 0.5;
-    if (a < 0.32) { // chevron tread blocks
-      const s = a / 0.32, u = x / W * 6 + s * 1.2 * (v < 0.5 ? 1 : -1);
-      const blk = (u - Math.floor(u)) < 0.62 ? 1 : 0;
-      h = blk * (1 - smooth(0.85, 1, s)) * 0.9 + 0.1;
-      // siping
-      h -= 0.15 * (Math.abs(((u * 2) % 1) - 0.5) < 0.04 ? 1 : 0);
-    } else if (a < 0.36) h = 0.2; // bead line
-    else h = 0.5 + 0.05 * Math.sin(x / W * TAU * 24);
-    hts[y * W + x] = h;
-    const i = (y * W + x) * 4;
-    let r = 28, gg = 26, b = 24;
-    if (a > 0.34 && a < 0.8) { r = 196; gg = 150; b = 102; } // tan gum wall
-    if (a > 0.335 && a < 0.35) { r = 60; gg = 50; b = 40; }
-    const n = 0.9 + 0.1 * tfbm(x / 16, y / 16, W / 16, 3);
-    d[i] = r * n; d[i + 1] = gg * n; d[i + 2] = b * n; d[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = MAX_ANISO;
-  return { map, normal: normalFromHeight(hts, W, H, 3) };
-}
-function decalTex() {
-  const c = canvas(1024, 128), g = c.getContext('2d');
-  g.fillStyle = '#a3122a'; g.fillRect(0, 0, 1024, 128);
-  g.font = 'italic 700 40px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const y of [32, 96]) {
-    g.save(); g.translate(560, y); if (y > 64) g.scale(-1, -1);
-    g.fillStyle = '#f5e7c8'; g.fillText('Pelican', 0, 0);
-    g.fillStyle = '#e8c36a'; g.fillRect(-120, 16, 240, 2.5); g.restore();
-  }
-  // thin gold pinstripe bands near the lugs
-  g.fillStyle = '#e8c36a'; g.fillRect(40, 0, 3, 128); g.fillRect(980, 0, 3, 128);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO; return t;
-}
-function leatherNormal() {
-  const N = 128, hts = new Float32Array(N * N);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) hts[y * N + x] = tfbm(x / 8, y / 8, N / 8, 4);
-  return normalFromHeight(hts, N, N, 2.2);
-}
+G.stem = G.HT.clone().addScaledVector(G.htAxis, 0.115);
+G.bars = new V3(0, 0.765, 0.46);
 
 // ---------------------------------------------------------------- materials
+function treadTextures() {
+  // u: around the wheel (1/24 of the circumference per tile), v: around the tyre section (v = 0/1 is the crown)
+  const sec = (v) => Math.min(v, 1 - v) * 2;
+  return pbr({ size: 256, bump: 1.6, repeat: [24, 1],
+    height: (u, v) => { const a = sec(v); if (a < 0.32) { const k = a / 0.32, w = u * 6 + k * 1.2 * (v < 0.5 ? 1 : -1); return (w - Math.floor(w) < 0.62 ? 1 : 0) * (1 - smooth(0.85, 1, k)) * 0.8 + 0.1; } return a < 0.36 ? 0.2 : 0.5 + 0.03 * Math.sin(u * TAU * 12) + noise(u, v, 32, 3) * 0.06; },
+    color: (u, v) => { const a = sec(v), d = fbm(u, v, 6, 4, 9), c = a > 0.35 && a < 0.8 ? lerp3([0.62, 0.44, 0.27], [0.42, 0.28, 0.17], d) : lerp3([0.09, 0.085, 0.08], [0.2, 0.18, 0.155], smooth(0.4, 0.75, d) * (a < 0.35 ? 1 : 0.2)); return c; },
+    rough: (u, v) => 0.62 + noise(u, v, 20, 4) * 0.25 });
+}
 function mats() {
-  const flake = flakeNormal(); flake.repeat.set(30, 3);
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xa3122a, metalness: 0.45, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.035, normalMap: flake, normalScale: new THREE.Vector2(0.25, 0.25), sheen: 0.2, sheenColor: new THREE.Color(0xff5060) });
-  const decal = paint.clone(); decal.color = new THREE.Color(0xffffff); decal.map = decalTex(); decal.normalMap = null;
-  // polished, not a mirror (at 0.08 every sun glint was a pinpoint thousands of times brighter than the sky); only
-  // parts that hold still relative to the sun stay chrome, the moving ones are satin (below)
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xf4f4f6, metalness: 1, roughness: 0.17 });
-  const alu = new THREE.MeshStandardMaterial({ color: 0xd8dadf, metalness: 1, roughness: 0.28 });
-  // satin alloy for the parts that turn with the pedals: flat polished faces going round flashed the sun twice a
-  // revolution, like a blinking light
-  const satin = new THREE.MeshStandardMaterial({ color: 0xcfd2d8, metalness: 1, roughness: 0.5 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 1, roughness: 0.22 });
-  const chain = new THREE.MeshStandardMaterial({ color: 0x5c5a58, metalness: 0.9, roughness: 0.38 });
-  const t = treadTextures(); t.map.repeat.set(12, 1); t.normal.repeat.set(12, 1);
-  const tyre = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.82 });
-  const ln = leatherNormal();
-  const leather = new THREE.MeshPhysicalMaterial({ color: 0x7a4322, roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.35, normalMap: ln, normalScale: new THREE.Vector2(0.4, 0.4), sheen: 0.3, sheenColor: new THREE.Color(0xc07a4a) });
-  const grip = leather.clone(); grip.color = new THREE.Color(0x5a2e16);
-  const black = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.55, metalness: 0.2 });
-  // a fluted (frosted) lens: it glows when the lamp is on, and a low sun can't turn it into a mirror that looks lit
-  const lens = new THREE.MeshPhysicalMaterial({ color: 0xfff6e0, roughness: 0.3, transmission: 0, emissive: 0xffe2a8, emissiveIntensity: 0, clearcoat: 0.3, clearcoatRoughness: 0.3 });
-  const red = new THREE.MeshPhysicalMaterial({ color: 0x9a0a10, roughness: 0.2, emissive: 0xff1a10, emissiveIntensity: 0, clearcoat: 1 });
-  return { paint, decal, chrome, alu, satin, steel, chain, tyre, leather, grip, black, lens, red };
+  const S = (t, o) => new THREE.MeshStandardMaterial({ ...t, roughness: 1, ...o });
+  // enamel: brush-soft orange peel, chips down to primer and brown steel, road grime
+  const chip = (u, v) => smooth(0.66, 0.685, fbm(u, v, 9, 5, 21)), en = pbr({ size: 256, bump: 0.5,
+    height: (u, v) => 0.5 + fbm(u, v, 40, 1, 5) * 0.03 - chip(u, v) * 0.1,
+    color: (u, v) => { const k = chip(u, v), n = fbm(u, v, 4, 4, 8); let c = lerp3([0.52, 0.035, 0.045], [0.68, 0.07, 0.06], n); c = lerp3(c, [0.2, 0.13, 0.09], smooth(0.55, 0.8, fbm(u, v, 14, 4, 31)) * 0.35); return lerp3(c, noise(u, v, 60, 3) > 0.5 ? [0.32, 0.2, 0.13] : [0.42, 0.4, 0.38], k); },
+    rough: (u, v) => 0.27 + fbm(u, v, 12, 4, 12) * 0.16 + chip(u, v) * 0.4 });
+  const paint = new THREE.MeshPhysicalMaterial({ ...en, roughness: 1, clearcoat: 0.7, clearcoatRoughness: 0.12 });
+  const decal = paint.clone(); decal.map = canvasTexture(1024, 128, (g) => {
+    g.fillStyle = '#9d1719'; g.fillRect(0, 0, 1024, 128); g.font = 'italic 700 40px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const y of [32, 96]) { g.save(); g.translate(560, y); if (y > 64) g.scale(-1, -1); g.fillStyle = '#efdfba'; g.fillText('Pelican', 0, 0); g.fillStyle = '#cfa955'; g.fillRect(-120, 16, 240, 2.5); g.restore(); }
+    g.fillStyle = '#cfa955'; g.fillRect(40, 0, 3, 128); g.fillRect(980, 0, 3, 128);
+    for (let i = 0; i < 260; i++) { g.fillStyle = i % 3 ? 'rgba(60,32,20,.5)' : 'rgba(157,23,25,.9)'; g.beginPath(); g.ellipse(Math.random() * 1024, Math.random() * 128, 1 + Math.random() * 5, 0.6 + Math.random() * 1.6, Math.random() * 3, 0, 7); g.fill(); }
+  });
+  const pit = pbr({ size: 256, bump: 0.35, height: (u, v) => 0.5 - smooth(0.7, 0.8, noise(u, v, 60, 2)) * 0.2, color: (u, v) => lerp3([0.8, 0.78, 0.74], [0.42, 0.33, 0.25], smooth(0.62, 0.8, fbm(u, v, 9, 5, 6)) * 0.8), rough: (u, v) => 0.24 + fbm(u, v, 7, 5, 6) * 0.34 });
+  const chrome = S(pit, { metalness: 1 }), alu = S(pit, { metalness: 1, color: 0xd9dade }), satin = chrome, steel = S({}, { metalness: 1, color: 0xb9bcc2, roughness: 0.28 });
+  const brassT = pbr({ size: 256, bump: 0.2, height: (u, v) => 0.5 + noise(u, v, 90, 3) * 0.05, color: (u, v) => lerp3([0.86, 0.62, 0.27], [0.36, 0.25, 0.12], smooth(0.48, 0.78, fbm(u, v, 5, 5, 14)) * 0.75), rough: (u, v) => 0.14 + fbm(u, v, 5, 5, 14) * 0.32 });
+  const lt = pbr({ size: 256, bump: 1.1, height: (u, v) => fbm(u, v, 24, 4, 3) * 0.6 - (1 - smooth(0, 0.05, Math.abs(noise(u, v, 9, 7) - 0.5))) * 0.12, color: (u, v, h) => lerp3([0.2, 0.09, 0.04], [0.5, 0.26, 0.12], clamp(h * 0.7 + fbm(u, v, 4, 4, 2) * 0.7 - 0.15)), rough: (u, v) => 0.4 + fbm(u, v, 8, 3, 6) * 0.25 });
+  const cane = pbr({ size: 128, bump: 1, height: (u, v) => noise(u, v, 8, 3, 40) * 0.6, color: (u, v, h) => lerp3([0.33, 0.19, 0.085], [0.72, 0.5, 0.27], h + fbm(u, v, 3, 3, 5) * 0.4), rough: () => 0.62 });
+  return { paint, decal, chrome, alu, satin, steel, chain: S({}, { color: 0x4d4843, metalness: 0.9, roughness: 0.42 }), tyre: S(treadTextures()),
+    leather: S(lt, { side: THREE.DoubleSide }), grip: S(lt, { color: 0xb89a86 }), black: S({}, { color: 0x1a1a1b, roughness: 0.55, metalness: 0.2 }), brass: S(brassT, { metalness: 1 }), cane: S(cane),
+    lens: new THREE.MeshPhysicalMaterial({ color: 0xdfe6e4, roughness: 0.08, clearcoat: 1 }), red: new THREE.MeshPhysicalMaterial({ color: 0x9a0a10, roughness: 0.2, clearcoat: 1 }),
+    bread: S(pbr({ size: 128, bump: 1.4, height: (u, v) => fbm(u, v, 6, 4, 3), color: (u, v, h) => lerp3([0.5, 0.24, 0.08], [0.86, 0.6, 0.3], h), rough: () => 0.7 })),
+    cloth: S({ map: canvasTexture(128, 128, (g) => { g.fillStyle = '#ece6d8'; g.fillRect(0, 0, 128, 128); g.fillStyle = 'rgba(38,84,132,.5)'; for (let i = 0; i < 4; i++) { g.fillRect(i * 32, 0, 16, 128); g.fillRect(0, i * 32, 128, 16); } }, true) }, { roughness: 0.9, side: THREE.DoubleSide }) };
 }
 
 // tube along a smooth path through points (CatmullRom), radius r (optionally tapering to r2)
@@ -131,7 +87,7 @@ export class Bike {
     this.pitchPivot.position.copy(G.RA);
     this.frame = new THREE.Group(); this.frame.position.copy(G.RA).negate(); this.pitchPivot.add(this.frame);
     this.buildFrame(); this.buildWheels(); this.buildDrivetrain(); this.buildFront(); this.buildSaddle();
-    this.crank = Math.PI * 0.5; this.wheelA = 0; this.cogA = 0; this.steer = 0; this.lightsOn = 0;
+    this.crank = Math.PI * 0.5; this.wheelA = 0; this.cogA = 0; this.steer = 0; 
     this.frame.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     // spokes share the rim's metal so each wheel bakes into fewer draws
     for (const w of this.wheels) w.traverse((o) => { if (o.isMesh && o.material === M.steel) o.material = M.alu; });
@@ -165,7 +121,7 @@ export class Bike {
     lug(ST.clone().addScaledVector(G.stAxis, 0.0), G.stAxis, 0.0168, 0.05);
     lug(HT, G.htAxis, 0.0198, 0.03); lug(HB, G.htAxis, 0.0198, 0.03);
     const bbShell = new THREE.CylinderGeometry(0.021, 0.021, 0.075, 20).rotateZ(Math.PI / 2); bbShell.translate(BB.x, BB.y, BB.z); geos.push(bbShell);
-    const frame = mesh(mergeGeometries(geos.map((g) => g.index ? g.toNonIndexed() : g).map(stripUV)), M.paint); frame.name = 'frame';
+    const frame = mesh(uvBox(mergeGeometries(geos.map(stripUV)), 4), M.paint); frame.name = 'frame';
     f.add(frame);
     // down tube carries the decal
     const dtg = pathTube([BB.clone().addScaledVector(new V3().subVectors(dtB, BB).normalize(), 0.012), dtB], 0.0165, 0.0165, 8, 24);
@@ -190,9 +146,7 @@ export class Bike {
     }
     for (let i = 0; i < segs; i++) for (let j = 0; j < 6; j++) { const a = i * 7 + j, b = a + 7; idx.push(a, b, a + 1, b, b + 1, a + 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    // satin enamel in the frame's red: a broad curved chrome (or glossy clearcoat) fender caught a low sun as a
-    // star that swelled and shrank with every bump, and read as a light flashing on the bike
-    this.fenderMat = this.fenderMat || new THREE.MeshStandardMaterial({ color: 0x9a1026, metalness: 0, roughness: 0.55, side: THREE.DoubleSide });
+    this.fenderMat = this.fenderMat || Object.assign(this.M.paint.clone(), { side: THREE.DoubleSide });
     const m = mesh(g, this.fenderMat);
     m.position.copy(c);
     return m;
@@ -348,7 +302,7 @@ export class Bike {
       geos.push(pathTube([top, mid, bend, end], 0.009, 0.0065, 18, 10));
       const dp = new THREE.CylinderGeometry(0.012, 0.012, 0.005, 14).rotateZ(Math.PI / 2); dp.translate(end.x, end.y, end.z); geos.push(dp);
     }
-    s.add(mesh(mergeGeometries(geos.map((g) => stripUV(g.index ? g.toNonIndexed() : g))), M.paint));
+    s.add(mesh(uvBox(mergeGeometries(geos.map(stripUV)), 4), M.paint));
     // front wheel + fender
     const fw = this.wheels[1]; fw.position.copy(FA); s.add(fw);
     const ff = this.fender(FA, 0.4, 1.6); s.add(ff);
@@ -371,21 +325,36 @@ export class Bike {
       const gc = new THREE.Object3D(); gc.position.lerpVectors(ga, gb, 0.45); s.add(gc);
       this.grips.push(gc);
     }
-    // bell (left, just inboard of the grip)
-    this.bell = new THREE.Group(); this.bell.position.copy(this.bellAt).add(new V3(0, 0.018, -0.02)); s.add(this.bell);
-    this.bell.add(mesh(new THREE.SphereGeometry(0.022, 20, 10, 0, TAU, 0, Math.PI / 2).scale(1, 0.75, 1).translate(0, 0.012, 0), M.alu)); // brushed: a chrome dome catches the sun from every angle
-    this.bell.add(mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.012, 10), M.chrome));
-    this.striker = mesh(new THREE.BoxGeometry(0.004, 0.004, 0.022), M.chrome); this.striker.position.set(0.018, 0.006, -0.008); this.bell.add(this.striker);
-    // headlamp on a bracket in front of the bar clamp, well above the tyre: bucket + glowing lens + spot light for
-    // the road. (It used to sit on a fork crown inside the wheel, and its light strobed through the spinning spokes.)
-    this.lamp = new THREE.Group(); this.lamp.position.copy(stemFwd).add(new V3(0, -0.012, 0.052)); s.add(this.lamp);
+    // brass bell on the left, just inboard of the grip
+    this.bell = new THREE.Group(); this.bell.position.copy(this.bellAt).add(new V3(0, 0.02, -0.012)); s.add(this.bell);
+    this.bell.add(mesh(new THREE.LatheGeometry([[0.0305, 0], [0.031, 0.002], [0.0295, 0.009], [0.025, 0.017], [0.016, 0.0235], [0.006, 0.026], [0.0055, 0.03], [0.0025, 0.0325], [0, 0.033]].map((p) => new THREE.Vector2(...p)), 28), M.brass));
+    this.bell.add(mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.005, 20).translate(0, -0.002, 0), M.chrome), mesh(new THREE.CylinderGeometry(0.005, 0.009, 0.018, 10).translate(0, -0.011, 0), M.chrome));
+    this.striker = mesh(new THREE.BoxGeometry(0.005, 0.004, 0.034), M.chrome); this.striker.position.set(0.02, -0.004, -0.03); this.bell.add(this.striker);
+    // bullet headlamp low on the fork crown bracket, clear of the basket
+    this.lamp = new THREE.Group(); this.lamp.position.copy(crown).add(new V3(0.075, 0.0, 0.05)); s.add(this.lamp);
     const bucket = new THREE.CylinderGeometry(0.026, 0.021, 0.045, 20).rotateX(Math.PI / 2);
-    this.lamp.add(mesh(bucket, M.black)); // black enamel: a chrome bucket's sun glint read as the lamp flicking on
+    this.lamp.add(mesh(bucket, M.brass), mesh(new THREE.TorusGeometry(0.0255, 0.0026, 8, 24).translate(0, 0, 0.0226), M.brass));
     this.lens = mesh(new THREE.CircleGeometry(0.024, 20).translate(0, 0, 0.0226), M.lens); this.lamp.add(this.lens);
-    this.lamp.add(mesh(tubeGeo(new V3(0, 0, -0.02), new V3(0, 0.012, -0.052), 0.004), M.black));
-    // aimed a few degrees down with a tight cone, so it lights the road ahead but never the wheel or fender below it
-    this.spot = new THREE.SpotLight(0xffe0b0, 0, 28, 0.3, 0.45, 1.6); this.spot.position.set(0, 0, 0.03);
-    this.spot.target.position.set(0, -0.35, 6); this.lamp.add(this.spot, this.spot.target);
+    this.lamp.add(mesh(tubeGeo(new V3(0, 0, -0.01), new V3(-0.04, -0.002, -0.045), 0.004), M.chrome));
+    this.buildBasket(s, local);
+  }
+
+  // woven willow basket hung from the bars on two leather straps
+  buildBasket(s, local) {
+    const M = this.M, W = 0.35, D = 0.235, H = 0.19, N = 44, bk = new THREE.Group(); bk.position.copy(local(G.FA)).add(V(0, 0.325, 0.105)); bk.rotation.x = 0.03; s.add(bk);
+    const at = (k, h, o = 0) => { const a = k * TAU, c = Math.cos(a), q = Math.sin(a), f = 0.82 + 0.18 * h, e = 0.42; return V(Math.sign(c) * Math.pow(Math.abs(c), e) * (W / 2 * f + o), h * H, Math.sign(q) * Math.pow(Math.abs(q), e) * (D / 2 * f + o)); };
+    const geos = [], ring = (h, r, amp, ph, seg = N * 4) => { const p = []; for (let i = 0; i < seg; i++) p.push(at(i / seg, h, amp * Math.cos(i / seg * TAU * N / 2 + ph))); geos.push(clean2(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p, true), seg, r, 5, true), 40, 1)); };
+    for (let j = 0; j < 17; j++) ring(0.03 + j * 0.055, 0.0043, 0.0048, j % 2 * Math.PI, 132);
+    for (let i = 0; i < N; i++) geos.push(clean2(tubeGeo(at(i / N, 0), at(i / N, 1.0), 0.0028, 0.0026, 6), 2, 1));
+    for (let k = 0; k < 3; k++) { const p = []; for (let i = 0; i < 120; i++) { const a = i / 120 * TAU * 26 + k / 3 * TAU, b = at(i / 120, 1, Math.cos(a) * 0.006); b.y += Math.sin(a) * 0.0062; p.push(b); } geos.push(clean2(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p, true), 360, 0.0052, 5, true), 60, 1)); }
+    for (let i = -6; i <= 6; i++) geos.push(clean2(new THREE.CylinderGeometry(0.0045, 0.0045, D * 0.8, 5).rotateX(Math.PI / 2).translate(i * W * 0.062, 0.004, 0), 2, 1));
+    bk.add(mesh(mergeGeometries(geos), M.cane));
+    for (const e of [1, -1]) { bk.add(mesh(curveTube([V(e * 0.09, H * 0.5, -D / 2 - 0.006), V(e * 0.09, H * 0.92, -D / 2 - 0.012), V(e * 0.09, H + 0.03, -D / 2 - 0.036), V(e * 0.09, H + 0.012, -D / 2 - 0.062), V(e * 0.09, H * 0.75, -D / 2 - 0.03)], 0.0042, 24, 6).scale(1, 1, 1), M.leather)); bk.add(mesh(new THREE.TorusGeometry(0.0095, 0.0016, 6, 14).translate(e * 0.09, H * 0.7, -D / 2 - 0.016), M.brass)); }
+    // breakfast: a gingham cloth and the end of a baguette
+    const c = new THREE.PlaneGeometry(W * 0.98, D * 1.0, 22, 16).rotateX(-Math.PI / 2), p = c.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, H * 0.78 + Math.sin(x * 38 + z * 17) * 0.008 + Math.sin(z * 55 - x * 22) * 0.007 + Math.cos(x * 14) * 0.012 - Math.max(0, Math.abs(z) - 0.085) * 0.5 - Math.max(0, Math.abs(x) - 0.14) * 0.5); }
+    c.computeVertexNormals(); bk.add(mesh(c, M.cloth));
+    const b = new THREE.CapsuleGeometry(0.031, 0.27, 8, 20), bp = b.attributes.position; for (let i = 0; i < bp.count; i++) { const y = bp.getY(i), z = bp.getZ(i), n = z > 0 ? 1 - 0.16 * Math.pow(Math.max(0, Math.sin(y * 95 + bp.getX(i) * 40)), 6) : 1; bp.setZ(i, z * n); } b.computeVertexNormals(); const loaf = mesh(b, M.bread); loaf.position.set(-0.05, H + 0.022, 0.01); loaf.rotation.set(0.5, 0.35, 1.3); bk.add(loaf);
+    this.basket = bk;
   }
 
   buildSaddle() {
@@ -405,7 +374,7 @@ export class Bike {
     for (let i = 0; i < U; i++) for (let j = 0; j < Vn; j++) { const a = i * (Vn + 1) + j, b = a + Vn + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const sad = new THREE.Group(); sad.position.copy(G.saddle).add(new V3(0, -0.028, 0)); this.frame.add(sad);
-    M.leather.side = THREE.DoubleSide; const top = mesh(g, M.leather); sad.add(top);
+    const top = mesh(g, M.leather); sad.add(top);
     for (let k = 0; k < 5; k++) { const a = (k / 4 - 0.5) * 2.2, r = mesh(new THREE.SphereGeometry(0.0035, 8, 6), M.chrome); r.position.set(Math.sin(a) * 0.068, 0.0, -0.095 + (1 - Math.cos(a)) * 0.02); sad.add(r); }
     for (const sd of [1, -1]) {
       const m = mesh(new THREE.TubeGeometry(new Helix(0.0085, 0.036, 5), 60, 0.0019, 6, false), M.chrome); m.position.set(sd * 0.04, -0.03, -0.075); sad.add(m);
@@ -415,8 +384,8 @@ export class Bike {
   }
 
   // --------------------------------------------------------------- per frame
-  // speed m/s, pedaling (bool), steer (rad), wheelie (rad), lights 0..1
-  update(dt, { speed = 0, pedaling = true, steer = 0, wheelie = 0, lights = 0 } = {}) {
+  // speed m/s, pedaling (bool), steer (rad), wheelie (rad)
+  update(dt, { speed = 0, pedaling = true, steer = 0, wheelie = 0 } = {}) {
     const dA = speed * dt / G.R;
     this.wheelA += dA;
     for (const w of this.wheels) w.rotation.x = this.wheelA;
@@ -436,10 +405,7 @@ export class Bike {
     this.steer = steer;
     this.steerPivot.quaternion.setFromAxisAngle(G.htAxis, steer);
     this.pitchPivot.rotation.x = -wheelie;
-    this.lightsOn = lights;
-    // steady, and bright enough to read as a lamp (a small halo) without blooming into a flare
-    this.M.lens.emissiveIntensity = lights * 2; this.M.red.emissiveIntensity = lights * 1.2;
-    this.spot.intensity = lights * 14;
+    if (this.bellT > 0) { this.bellT -= dt; this.striker.rotation.y = Math.sin(this.bellT * 60) * 2.4 * this.bellT; }
   }
   ring_bell() { this.bellT = 0.25; }
   // lowest point of tyre i (0 rear, 1 front) in world space; the wheel's matrixWorld must be current
@@ -458,13 +424,7 @@ export class Bike {
   gripIn(obj, i, out) { this.grips[i].getWorldPosition(out); return obj.worldToLocal(out); }
 }
 
-// keep only position/normal/uv so geometries can be merged
-function stripUV(g) {
-  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-  if (!g.attributes.normal) g.computeVertexNormals();
-  if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  return g;
-}
+const clean2 = (g, u, v) => { g = stripUV(g); const t = g.attributes.uv; for (let i = 0; i < t.count; i++) t.setXY(i, t.getX(i) * u, t.getY(i) * v); return g; };
 class Helix extends THREE.Curve {
   constructor(r, h, turns) { super(); this.r = r; this.h = h; this.turns = turns; }
   getPoint(t, out = new V3()) { const a = t * this.turns * TAU; return out.set(Math.cos(a) * this.r, t * this.h - this.h / 2, Math.sin(a) * this.r); }

@@ -5,6 +5,7 @@
 window.Arcade = window.Arcade || {};
 Object.assign(window.Arcade, {
   catalog: [
+    { id: 'last-relay' },
     { id: 'windrift' },
     { id: 'cargo-deck' },
     { id: 'twin-gate' },

@@ -1,43 +1,20 @@
 // Lobby card for Cargo Deck (the game itself is index.html).
 Arcade.register({
-  id: 'cargo-deck', title: 'Cargo Deck', genre: '3D shooter',
-  tagline: '5v5 on a moored freighter at golden hour. Sniper lane, flank pipes, the double V. Deathmatch or elimination.',
+  id: 'cargo-deck', title: 'Cargo Deck', genre: 'First-person shooter',
+  tagline: 'Four against four on the deck of a container ship at sea. The crane keeps moving the cover.',
   art(c, w, h, t) {
-    // golden-hour sky and sea
-    const g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#27406e'); g.addColorStop(0.45, '#c9855a'); g.addColorStop(0.62, '#f2b36d'); g.addColorStop(0.63, '#1d3440'); g.addColorStop(1, '#0c1a22');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    const sx = w * 0.72, sy = h * 0.58;
-    const sun = c.createRadialGradient(sx, sy, 0, sx, sy, h * 0.35);
-    sun.addColorStop(0, 'rgba(255,236,190,.95)'); sun.addColorStop(0.15, 'rgba(255,190,110,.45)'); sun.addColorStop(1, 'rgba(255,150,80,0)');
-    c.fillStyle = sun; c.fillRect(0, 0, w, h);
-    // glitter path on the water
-    c.fillStyle = 'rgba(255,220,160,.35)';
-    for (let i = 0; i < 14; i++) { const y = h * 0.66 + i * h * 0.024, ww = (8 + i * 3) * (0.7 + 0.3 * Math.sin(t * 3 + i)); c.fillRect(sx - ww / 2, y, ww, 1.5); }
-    // gantry crane silhouette
-    c.strokeStyle = '#8f2d22'; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(w * 0.12, h * 0.63); c.lineTo(w * 0.12, h * 0.16); c.moveTo(w * 0.22, h * 0.63); c.lineTo(w * 0.22, h * 0.16); c.stroke();
-    c.lineWidth = 2; c.beginPath(); c.moveTo(w * 0.04, h * 0.15); c.lineTo(w * 0.58, h * 0.15); c.moveTo(w * 0.12, h * 0.4); c.lineTo(w * 0.22, h * 0.22); c.stroke();
-    // hull and deck cargo, the double V in the middle
-    c.fillStyle = '#12171c'; c.beginPath(); c.moveTo(0, h * 0.63); c.lineTo(w, h * 0.63); c.lineTo(w, h * 0.74); c.lineTo(0, h * 0.74); c.fill();
-    const cols = ['#9c2f22', '#1f4f8f', '#2f6b3a', '#c8662a', '#7d8288', '#1d6f6c'];
-    for (let i = 0; i < 12; i++) {
-      const x = (i * 29 + 6) % (w + 10) - 8, rows = 1 + ((i * 5) % 3 === 0 ? 1 : 0);
-      if (Math.abs(x - w * 0.5) < 26) continue;
-      for (let r = 0; r < rows; r++) { c.fillStyle = cols[(i + r) % cols.length]; c.fillRect(x, h * 0.63 - (r + 1) * 11, 26, 10); c.fillStyle = 'rgba(0,0,0,.25)'; for (let k = 2; k < 26; k += 4) c.fillRect(x + k, h * 0.63 - (r + 1) * 11 + 1, 1, 8); }
-    }
-    c.save(); c.translate(w * 0.5, h * 0.6);
-    for (const s of [-1, 1]) { c.save(); c.rotate(s * 0.7); c.fillStyle = s < 0 ? '#c8662a' : '#2f6b3a'; c.fillRect(-4, -22, 8, 20); c.restore(); }
-    c.restore();
-    // tracer + crosshair
-    const k = (t * 0.9) % 1;
-    c.strokeStyle = `rgba(255,220,140,${0.9 * (1 - k)})`; c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(w * 0.08 + k * w * 0.3, h * 0.5 - k * h * 0.05); c.lineTo(w * 0.12 + k * w * 0.3, h * 0.495 - k * h * 0.05); c.stroke();
-    const cx = w / 2, cy = h * 0.42, sp = 5 + Math.abs(Math.sin(t * 5)) * 3;
-    c.strokeStyle = '#7dffb4'; c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(cx - sp - 7, cy); c.lineTo(cx - sp, cy); c.moveTo(cx + sp, cy); c.lineTo(cx + sp + 7, cy);
-    c.moveTo(cx, cy - sp - 7); c.lineTo(cx, cy - sp); c.moveTo(cx, cy + sp); c.lineTo(cx, cy + sp + 7);
-    c.stroke();
+    const roll = Math.sin(t * 0.7) * 0.012, hz = h * 0.56, g = c.createLinearGradient(0, 0, 0, hz); g.addColorStop(0, '#2f6fa8'); g.addColorStop(1, '#c6d9e2'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(255,255,255,.82)'; for (let i = 0; i < 4; i++) { const x = ((i * 0.31 + t * 0.006) % 1.3 - 0.15) * w, y = hz * (0.42 + 0.13 * (i % 3)), s = w * (0.05 + 0.018 * (i % 2)); c.beginPath(); c.arc(x, y, s * 0.55, Math.PI, 0); c.arc(x + s * 0.7, y, s * 0.8, Math.PI, 0); c.arc(x + s * 1.5, y, s * 0.5, Math.PI, 0); c.fill(); }
+    // sea, leaning with the roll
+    c.save(); c.translate(w / 2, hz); c.rotate(roll); const q = c.createLinearGradient(0, 0, 0, h * 0.3); q.addColorStop(0, '#2b6480'); q.addColorStop(1, '#0d3a4d'); c.fillStyle = q; c.fillRect(-w, 0, w * 2, h); c.strokeStyle = 'rgba(235,245,245,.55)'; c.lineWidth = Math.max(1, h * 0.006); for (let i = 0; i < 16; i++) { const y = h * 0.02 + (i % 6) * h * 0.024, x = ((i * 0.173 + t * 0.03) % 1.2 - 0.6) * w; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + w * 0.02, y - h * 0.008, x + w * 0.045, y); c.stroke(); } c.restore();
+    // deck and stacks
+    c.fillStyle = '#7d3226'; c.fillRect(0, h * 0.74, w, h * 0.26); c.fillStyle = '#5d6f62'; c.fillRect(w * 0.04, h * 0.68, w * 0.38, h * 0.09); c.fillRect(w * 0.6, h * 0.68, w * 0.38, h * 0.09);
+    const box = (x, y, bw, bh, col) => { c.fillStyle = col; c.fillRect(x, y, bw, bh); c.fillStyle = 'rgba(0,0,0,.2)'; for (let k = 0; k < 9; k++) c.fillRect(x + bw * (0.05 + k * 0.105), y + bh * 0.08, bw * 0.035, bh * 0.84); c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(x, y, bw, bh * 0.06); }, bw = w * 0.17, bh = h * 0.15;
+    box(w * 0.05, h * 0.53, bw, bh, '#1c7472'); box(w * 0.05, h * 0.38, bw, bh, '#d9d3c0'); box(w * 0.24, h * 0.53, bw, bh, '#c9962c'); box(w * 0.8, h * 0.53, bw, bh, '#a8392a'); box(w * 0.8, h * 0.38, bw, bh, '#22406f'); box(w * 0.61, h * 0.53, bw, bh, '#4e93b4');
+    // crane and its load
+    const a = Math.sin(t * 0.45), tx = w * (0.5 + a * 0.2), ly = h * (0.27 + 0.03 * Math.cos(t * 0.9)); c.fillStyle = '#d9c48f'; c.fillRect(w * 0.475, h * 0.3, w * 0.05, h * 0.46); c.fillRect(w * 0.455, h * 0.25, w * 0.09, h * 0.08); c.strokeStyle = '#d9c48f'; c.lineWidth = w * 0.014; c.beginPath(); c.moveTo(w * 0.5, h * 0.27); c.lineTo(tx, -h * 0.02); c.stroke(); c.strokeStyle = '#23292e'; c.lineWidth = Math.max(1, w * 0.003); c.beginPath(); c.moveTo(tx, 0); c.lineTo(tx, ly - h * 0.05); c.moveTo(tx - bw * 0.45, ly); c.lineTo(tx, ly - h * 0.05); c.lineTo(tx + bw * 0.45, ly); c.stroke(); box(tx - bw / 2, ly, bw, bh, '#d9682a');
+    // rail
+    c.strokeStyle = '#ece8dc'; c.lineWidth = Math.max(1.5, h * 0.011); c.beginPath(); for (const y of [0.85, 0.915]) { c.moveTo(0, h * y); c.lineTo(w, h * y); } for (let i = 0; i <= 9; i++) { c.moveTo(w * i / 9, h * 0.85); c.lineTo(w * i / 9, h); } c.stroke();
   },
+  hi() { const n = Arcade.best ? Arcade.best('cargo-deck') : +localStorage.getItem('coinslot-best-cargo-deck') || 0; return n ? ['BEST', n.toLocaleString('en-US')] : null; }
 });

@@ -452,6 +452,8 @@ export async function start(L) {
     lookNow.lerp(look, 0.2);
     cam.position.copy(camPos);
     cam.lookAt(lookNow);
+    // lift the hall clear of the copy at the bottom of the screen; the lift goes away as you walk in
+    cam.setViewOffset(hw, hh, 0, hh * (portrait ? 0.02 : 0.17) * (1 - p), hw, hh);
     cam.rotation.z += -par.x * 0.012;
 
     // dust drift

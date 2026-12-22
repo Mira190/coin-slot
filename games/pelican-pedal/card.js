@@ -1,30 +1,19 @@
 // Lobby card for Pelican Pedal (the game itself is index.html).
 Arcade.register({
-  id: 'pelican-pedal', title: 'Pelican Pedal', genre: '3D showcase ride',
-  tagline: 'A great white pelican on a cherry-red roadster: golden hour, flying fish, a whole island.',
-  controls: 'W pedal · A/D steer · F scoop · P photo',
+  id: 'pelican-pedal', title: 'Pelican Pedal', genre: '3D ride',
+  tagline: 'A pelican, a bicycle and thirty fish: three laps of the pier before the kiosk opens.',
+  controls: 'A/D steer · Space flap · B bell',
+  hi() { let n = 0; try { n = +localStorage.getItem('coinslot-best-pelican-pedal-round') || 0; } catch (e) { /* private mode */ } return n ? ['Best', n.toLocaleString('en-US')] : null; },
   art(c, w, h, t) {
-    const g = c.createLinearGradient(0, 0, 0, h * 0.6);
-    g.addColorStop(0, '#F59E6B'); g.addColorStop(1, '#FFE3A3');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#FFF2C7'; c.beginPath(); c.arc(w * 0.75, h * 0.5, 24, 0, 7); c.fill();
-    c.fillStyle = '#2E7DA6'; c.fillRect(0, h * 0.55, w, h * 0.2);
-    c.fillStyle = 'rgba(255,242,199,.6)'; for (let i = 0; i < 12; i++) c.fillRect(((i * 53 + t * 20) % (w + 40)) - 20, h * 0.58 + (i % 4) * 8, 18, 2);
-    c.fillStyle = '#C79A63'; c.fillRect(0, h * 0.75, w, h * 0.25);
-    // bicycle
-    const x = w * 0.45, y = h * 0.8, a = t * 6;
-    c.strokeStyle = '#1D2B3A'; c.lineWidth = 2.5;
-    [x - 26, x + 26].forEach((wx) => { c.beginPath(); c.arc(wx, y, 15, 0, 7); c.stroke(); for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(wx + Math.cos(a + k * 2.1) * 15, y + Math.sin(a + k * 2.1) * 15); c.lineTo(wx - Math.cos(a + k * 2.1) * 15, y - Math.sin(a + k * 2.1) * 15); c.stroke(); } });
-    c.strokeStyle = '#D6453D'; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(x - 26, y); c.lineTo(x - 4, y - 2); c.lineTo(x - 10, y - 26); c.lineTo(x + 18, y - 24); c.lineTo(x + 26, y); c.moveTo(x - 4, y - 2); c.lineTo(x + 18, y - 24); c.stroke();
-    // pelican
-    const bob = Math.sin(t * 6) * 1.5;
-    c.fillStyle = '#F7F5EE'; c.beginPath(); c.ellipse(x - 6, y - 40 + bob, 18, 13, -0.3, 0, 7); c.fill();
-    c.fillStyle = '#2B2B2B'; c.beginPath(); c.ellipse(x - 16, y - 40 + bob, 10, 6, -0.4, 0, 7); c.fill();
-    c.strokeStyle = '#F7F5EE'; c.lineWidth = 5; c.beginPath(); c.moveTo(x + 6, y - 48 + bob); c.quadraticCurveTo(x + 14, y - 66 + bob, x + 10, y - 72 + bob); c.stroke();
-    c.fillStyle = '#F7F5EE'; c.beginPath(); c.arc(x + 11, y - 74 + bob, 6, 0, 7); c.fill();
-    c.fillStyle = '#F2B84B'; c.beginPath(); c.moveTo(x + 15, y - 76 + bob); c.lineTo(x + 46, y - 70 + bob); c.quadraticCurveTo(x + 30, y - 58 + bob, x + 15, y - 70 + bob); c.fill();
-    c.fillStyle = '#1D2B3A'; c.beginPath(); c.arc(x + 12, y - 76 + bob, 1.4, 0, 7); c.fill();
-    c.strokeStyle = '#F08A2E'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(x - 4, y - 30 + bob); c.lineTo(x - 4 + Math.cos(a) * 7, y - 2 + Math.sin(a) * 7); c.stroke();
+    let g = c.createLinearGradient(0, 0, 0, h * 0.55); g.addColorStop(0, '#3f7fb8'); g.addColorStop(1, '#cfe2ea'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(255,255,255,.75)'; for (const [x, y, r] of [[0.2, 0.2, 16], [0.27, 0.17, 22], [0.35, 0.21, 15], [0.78, 0.13, 13], [0.84, 0.11, 18]]) { c.beginPath(); c.ellipse(w * x, h * y, r * 1.5, r * 0.6, 0, 0, 7); c.fill(); }
+    c.fillStyle = '#1c6a7a'; c.fillRect(0, h * 0.5, w, h * 0.3); c.fillStyle = 'rgba(255,255,255,.4)'; for (let i = 0; i < 14; i++) c.fillRect(((i * 61 + t * 14) % (w + 40)) - 20, h * 0.53 + (i % 5) * 9, 14 + (i % 3) * 9, 1.5);
+    g = c.createLinearGradient(0, h * 0.76, 0, h); g.addColorStop(0, '#8a6b52'); g.addColorStop(1, '#4b372b'); c.fillStyle = g; c.fillRect(0, h * 0.76, w, h * 0.24); c.strokeStyle = 'rgba(30,18,12,.55)'; c.lineWidth = 1; for (let i = 0; i < 16; i++) { const x = ((i * 28 - t * 46) % (w + 60) + w + 60) % (w + 60) - 30; c.beginPath(); c.moveTo(x, h * 0.76); c.lineTo(x - 14, h); c.stroke(); }
+    c.strokeStyle = '#f3efe4'; c.lineWidth = 2.4; for (const y of [0.6, 0.68]) { c.beginPath(); c.moveTo(0, h * y); c.lineTo(w, h * y); c.stroke(); } for (let i = 0; i < 9; i++) { const x = ((i * 52 - t * 40) % (w + 52) + w + 52) % (w + 52) - 26; c.beginPath(); c.moveTo(x, h * 0.58); c.lineTo(x, h * 0.77); c.stroke(); }
+    const x = w * 0.47, y = h * 0.82, a = t * 6, bob = Math.sin(t * 6) * 1.4; c.strokeStyle = '#23292c'; c.lineWidth = 2.6; for (const q of [x - 27, x + 27]) { c.beginPath(); c.arc(q, y, 16, 0, 7); c.stroke(); c.lineWidth = 0.8; for (let k = 0; k < 6; k++) { c.beginPath(); c.moveTo(q, y); c.lineTo(q + Math.cos(a + k * 1.05) * 15, y + Math.sin(a + k * 1.05) * 15); c.stroke(); } c.lineWidth = 2.6; }
+    c.strokeStyle = '#b3202a'; c.lineWidth = 3; c.beginPath(); c.moveTo(x - 27, y); c.lineTo(x - 4, y - 1); c.lineTo(x - 10, y - 26); c.lineTo(x + 18, y - 26); c.lineTo(x - 4, y - 1); c.moveTo(x - 27, y); c.lineTo(x - 10, y - 24); c.moveTo(x + 16, y - 32); c.lineTo(x + 27, y); c.stroke(); c.fillStyle = '#a8763f'; c.fillRect(x + 22, y - 36, 17, 12);
+    c.strokeStyle = '#e8853a'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(x - 5, y - 32 + bob); c.lineTo(x - 10, y - 14); c.lineTo(x - 4 + Math.cos(a) * 7, y - 1 + Math.sin(a) * 7); c.stroke();
+    c.fillStyle = '#fbf8f0'; c.beginPath(); c.ellipse(x - 7, y - 42 + bob, 20, 13, -0.35, 0, 7); c.fill(); c.fillStyle = '#25282b'; c.beginPath(); c.moveTo(x - 14, y - 38 + bob); c.lineTo(x - 34, y - 30 + bob); c.lineTo(x - 18, y - 32 + bob); c.fill(); c.strokeStyle = '#fbf8f0'; c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(x + 7, y - 47 + bob); c.quadraticCurveTo(x + 17, y - 62 + bob, x + 10, y - 77 + bob); c.stroke(); c.beginPath(); c.arc(x + 12, y - 79 + bob, 6.4, 0, 7); c.fillStyle = '#fbf8f0'; c.fill();
+    c.fillStyle = '#efa232'; c.beginPath(); c.moveTo(x + 16, y - 79 + bob); c.lineTo(x + 50, y - 72 + bob); c.quadraticCurveTo(x + 32, y - 58 + bob + Math.sin(t * 6 + 1) * 1.5, x + 16, y - 73 + bob); c.fill(); c.strokeStyle = '#7d868c'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(x + 16, y - 80 + bob); c.lineTo(x + 51, y - 72 + bob); c.stroke(); c.fillStyle = '#1b1a18'; c.beginPath(); c.arc(x + 14, y - 80 + bob, 1.5, 0, 7); c.fill(); c.lineCap = 'butt';
   }
 });

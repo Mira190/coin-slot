@@ -210,6 +210,7 @@
   function create(host) {
     let stage, lives, score, bricks, breakable, balls, caps, parts, texts, paddle;
     let wideT, slowT, slowMul, stageT, stuckT, clearT, shake, redFlash, over, bannerT, shakeT = 0;
+    const titles = [];
 
     function addScore(n) { score += n; host.score(score); }
     function levelDef() { return LEVELS[stage % LEVELS.length]; }
@@ -461,6 +462,21 @@
         }
 
         if (!balls.length) loseLife();
+      },
+      // snapshot for the 3D view, in playfield units
+      state() {
+        shake = Math.max(0, shake - (host.time - (shakeT || host.time))); shakeT = host.time;
+        for (const x of texts) if (x.txt === undefined) { x.txt = x.text; x.big = x.size > 20; }
+        // the stage name sits on the open floor below the wall, only while the game is running
+        const showTitle = bannerT > 0.15 && bannerT < 2.2 && clearT <= 0 && !over;
+        if (!showTitle) titles.length = 0; else if (!titles.length) titles.push({ x: W / 2, y: 415, txt: levelDef().name, sub: 'Stage ' + (stage + 1) + (loopN() ? ' · speed +' + loopN() * 12 + '%' : ''), big: true });
+        const hud = [{ k: 'Stage', v: stage + 1 }, { k: 'Lives', pips: [lives, Math.max(3, lives)] }];
+        if (wideT > 0) hud.push({ k: 'Wide', bar: wideT / 15 });
+        if (slowT > 0) hud.push({ k: 'Slow', bar: slowT / 10 });
+        return {
+          stage, bricks, balls, caps, paddle, parts, floats: titles.concat(texts), slow: slowMul < 0.9, shake, redFlash, hud,
+          launchK: balls.some((b) => b.stuck) && !over ? Math.min(1, stuckT / AUTO_LAUNCH) : null
+        };
       },
       render(ctx) {
         const T = host.time;

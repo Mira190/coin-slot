@@ -1,4 +1,4 @@
-// Folded Steps: pure rules (no DOM, no three.js). Shared by the game, the editor, the hint worker and tools/.
+// Folded Steps: pure rules (no DOM, no three.js). Shared by the game and tools/.
 //
 // World: unit cubes on an integer grid; cell (x,y,z) spans ±0.5, so its top face sits at y + 0.5.
 // Walkable tiles are cube faces (tops, plus side faces marked as gravity walls) and stair cells.
@@ -213,7 +213,7 @@ function link(Gr, wa, A, wb, B) {
   return real ? 1 : 0; // a fold onto (or off) a gravity wall; non-top faces are only active when they are walls
 }
 // is the strip of tile w next to port p visible from the camera? (march toward the eye through occupied cells)
-function visible(Gr, w, p) {
+export function visible(Gr, w, p) {
   const own = ck(w.cell);
   const edge = cross(w.n, sub(p, w.c)); // along the edge, length 0.5
   const base = add(add(p, mul(sub(w.c, p), 0.12)), mul(w.n, 0.03));

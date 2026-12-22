@@ -1,31 +1,15 @@
 // Lobby card for Cloudspire (the game itself is index.html).
 Arcade.register({
   id: 'cloudspire', title: 'Cloudspire', genre: '3D runner',
-  tagline: 'Run the broken causeways above the cloud sea with a stolen sun shard.',
+  tagline: 'Carry a bronze bell along a ruined causeway above the clouds, with the Hollow at your shoulder.',
   hi() { try { return ['HI', String(Math.floor(JSON.parse(localStorage.getItem('cloudspire.best')) || 0)).padStart(6, '0')]; } catch (e) { return null; } },
   art(c, w, h, t) {
-    const g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#2E2459'); g.addColorStop(0.55, '#D9708C'); g.addColorStop(1, '#FFC894');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(255,209,102,.9)'; c.beginPath(); c.arc(w * 0.72, h * 0.42, 26, 0, 7); c.fill();
-    // cloud sea
-    for (let i = 0; i < 3; i++) {
-      c.fillStyle = ['rgba(255,232,210,.55)', 'rgba(243,230,207,.75)', '#F3E6CF'][i];
-      c.beginPath(); c.moveTo(0, h);
-      for (let x = 0; x <= w; x += 8) c.lineTo(x, h * (0.66 + i * 0.1) + Math.sin(x * 0.04 + t * (0.6 + i * 0.3) + i * 2) * 5);
-      c.lineTo(w, h); c.fill();
-    }
-    // causeway in perspective
-    const vx = w / 2, vy = h * 0.5;
-    c.fillStyle = '#5B4A7A';
-    c.beginPath(); c.moveTo(vx - 6, vy); c.lineTo(vx + 6, vy); c.lineTo(w * 0.78, h); c.lineTo(w * 0.22, h); c.fill();
-    c.strokeStyle = 'rgba(255,209,102,.8)'; c.lineWidth = 1.5;
-    for (let k = 0; k < 7; k++) { const z = ((k + t * 1.5) % 7) / 7, y = vy + (h - vy) * z * z, hw = 6 + (w * 0.28 - 6) * z * z; c.beginPath(); c.moveTo(vx - hw, y); c.lineTo(vx + hw, y); c.stroke(); }
-    // runner
-    const bob = Math.abs(Math.sin(t * 8)) * 4;
-    c.fillStyle = '#221A40';
-    c.beginPath(); c.arc(vx, h * 0.68 - bob, 6, 0, 7); c.fill();
-    c.fillRect(vx - 5, h * 0.72 - bob, 10, 18);
-    c.fillStyle = '#FFD166'; c.beginPath(); c.arc(vx + 8, h * 0.75 - bob, 3.5, 0, 7); c.fill();
+    const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#5C6C9A'); g.addColorStop(0.55, '#D9B7A2'); g.addColorStop(1, '#F6D3A2'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    const s = c.createRadialGradient(w * 0.74, h * 0.34, 4, w * 0.74, h * 0.34, w * 0.4); s.addColorStop(0, 'rgba(255,246,220,1)'); s.addColorStop(0.12, 'rgba(255,226,170,.85)'); s.addColorStop(1, 'rgba(255,214,160,0)'); c.fillStyle = s; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(112,104,136,.55)'; c.beginPath(); c.moveTo(0, h * 0.62); for (const [x, y] of [[0.1, 0.4], [0.17, 0.5], [0.28, 0.27], [0.4, 0.55], [0.55, 0.36], [0.64, 0.52], [0.86, 0.3], [1, 0.5]]) c.lineTo(w * x, h * y); c.lineTo(w, h); c.lineTo(0, h); c.fill();
+    for (let i = 0; i < 3; i++) { c.fillStyle = ['rgba(236,214,204,.7)', 'rgba(247,228,212,.8)', '#FBEFDF'][i]; c.beginPath(); c.moveTo(0, h); for (let x = 0; x <= w + 6; x += 6) c.lineTo(x, h * (0.6 + i * 0.12) + Math.sin(x * 0.045 + t * (0.3 + i * 0.2) + i * 2) * 4 + Math.sin(x * 0.11 + i) * 2); c.lineTo(w, h); c.fill(); }
+    c.fillStyle = '#6E6055'; c.beginPath(); c.moveTo(w * 0.44, h * 0.55); c.lineTo(w * 0.52, h * 0.55); c.lineTo(w * 0.8, h); c.lineTo(w * 0.14, h); c.fill(); c.strokeStyle = 'rgba(40,30,28,.5)'; c.lineWidth = 1; for (let k = 0; k < 7; k++) { const z = ((k + t * 1.4) % 7) / 7, y = h * (0.55 + 0.45 * z * z), a = z * z; c.beginPath(); c.moveTo(w * (0.44 - 0.3 * a), y); c.lineTo(w * (0.52 + 0.28 * a), y); c.stroke(); }
+    c.strokeStyle = '#3A2E2C'; c.beginPath(); c.moveTo(0, h * 0.12); c.quadraticCurveTo(w * 0.5, h * 0.42, w, h * 0.08); c.stroke(); for (let i = 0; i < 13; i++) { const u = (i + 0.5) / 13, x = u * w, y = h * (0.12 * (1 - u) ** 2 + 0.84 * u * (1 - u) + 0.08 * u * u); c.fillStyle = ['#A3231C', '#D9952A', '#E6DCC4', '#2E5A43', '#274A78'][i % 5]; c.save(); c.translate(x, y); c.rotate(Math.sin(t * 3 + i) * 0.12 + 0.1); c.fillRect(-w * 0.026, 0, w * 0.052, h * 0.085); c.restore(); }
+    const b = Math.abs(Math.sin(t * 8)) * 3, x = w * 0.47, y = h * 0.86 - b, l = Math.sin(t * 8) * 6; c.strokeStyle = '#221C22'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y - 14); c.lineTo(x - l, y); c.moveTo(x, y - 14); c.lineTo(x + l, y - 3); c.stroke(); c.fillStyle = '#27375E'; c.fillRect(x - 6, y - 24, 12, 13); c.fillStyle = '#7E1F18'; c.beginPath(); c.arc(x, y - 34, 6, 0, 7); c.fill(); c.fillRect(x - 7.5, y - 30, 15, 8); c.strokeStyle = '#E8952A'; c.lineWidth = 3; c.beginPath(); c.moveTo(x + 2, y - 28); c.quadraticCurveTo(x + 14, y - 30 + Math.sin(t * 9) * 4, x + 26, y - 24 + Math.sin(t * 9 + 1) * 5); c.stroke();
   }
 });

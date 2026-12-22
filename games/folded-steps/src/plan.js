@@ -1,0 +1,14 @@
+// Small ink axonometrics for the level list, drawn from the same cells as the model.
+import { shape } from './masonry.js';
+export function drawPlan(cv, def) {
+  const c = cv.getContext('2d'), cells = []; for (const g of def.groups) { if (g.kind === 'lift') continue; for (const b of g.blocks) if (b[1] > def.g) cells.push([...b.slice(0, 3), b[3] || '', g.kind || 'static']); for (const s of g.stairs || []) cells.push([s[0], s[1], s[2], 'S' + s[3], g.kind || 'static']); }
+  const has = new Set(cells.map((k) => k.slice(0, 3).join())), P = (x, y, z) => [(x - z) * 0.866, (x + z) * 0.5 - y]; let a = 1e9, b = -1e9, d = 1e9, e = -1e9;
+  for (const [x, y, z] of cells) for (const q of [P(x - 0.5, y + 0.5, z - 0.5), P(x + 0.5, y - 0.5, z + 0.5), P(x + 0.5, y, z - 0.5), P(x - 0.5, y, z + 0.5)]) { a = Math.min(a, q[0]); b = Math.max(b, q[0]); d = Math.min(d, q[1]); e = Math.max(e, q[1]); }
+  const s = Math.min((cv.width - 12) / (b - a), (cv.height - 12) / (e - d)), ox = cv.width / 2 - (a + b) / 2 * s, oy = cv.height / 2 - (d + e) / 2 * s, poly = (p, f) => { c.beginPath(); p.forEach((q, i) => { const [x, y] = P(...q); i ? c.lineTo(ox + x * s, oy + y * s) : c.moveTo(ox + x * s, oy + y * s); }); c.closePath(); c.fillStyle = f; c.fill(); c.stroke(); };
+  c.clearRect(0, 0, cv.width, cv.height); c.lineJoin = 'round'; c.lineWidth = 1; c.strokeStyle = 'rgba(52,40,28,.55)'; cells.sort((p, q) => p[0] + p[1] + p[2] - q[0] - q[1] - q[2]);
+  for (const [x, y, z, f, k] of cells) {
+    const h = 0.5, m = k !== 'static', col = m ? ['#e2b566', '#c18f3d', '#8f6526'] : ['#fbf6ea', '#dccfb6', '#a8977b'];
+    if (f[0] === 'S') { const n = 4, up = f.slice(1); for (let i = up === '-z' || up === '-x' ? n - 1 : 0, j = 0; j < n; j++, i += up === '-z' || up === '-x' ? -1 : 1) { const t0 = i / n - h, t1 = (i + 1) / n - h, u = up[0] === '-' ? 1 - i / n : (i + 1) / n, Y = y - h + u; if (up[1] === 'z') { poly([[x - h, Y, t0], [x + h, Y, t0], [x + h, Y, t1], [x - h, Y, t1]], col[0]); poly([[x + h, Y, t0], [x + h, Y, t1], [x + h, y - h, t1], [x + h, y - h, t0]], col[2]); if (up[0] === '-') poly([[x - h, Y, t1], [x + h, Y, t1], [x + h, Y - 1 / n, t1], [x - h, Y - 1 / n, t1]], col[1]); } else { poly([[t0 + x, Y, z - h], [t1 + x, Y, z - h], [t1 + x, Y, z + h], [t0 + x, Y, z + h]], col[0]); poly([[t0 + x, Y, z + h], [t1 + x, Y, z + h], [t1 + x, y - h, z + h], [t0 + x, y - h, z + h]], col[1]); } } continue; }
+    const w = shape(f) === 'c' ? 0.3 : h; if (!has.has([x, y + 1, z].join())) poly([[x - w, y + h, z - w], [x + w, y + h, z - w], [x + w, y + h, z + w], [x - w, y + h, z + w]], col[0]); if (!has.has([x, y, z + 1].join())) poly([[x - w, y + h, z + w], [x + w, y + h, z + w], [x + w, y - h, z + w], [x - w, y - h, z + w]], col[1]); if (!has.has([x + 1, y, z].join())) poly([[x + w, y + h, z - w], [x + w, y + h, z + w], [x + w, y - h, z + w], [x + w, y - h, z - w]], col[2]);
+  }
+}

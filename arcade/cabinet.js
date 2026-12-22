@@ -1,10 +1,17 @@
 // Coin Slot cabinet: runs one registered canvas game full-screen (games/<id>/index.html).
 // Games register { id, title, genre, tagline, controls, pad, width, height, art, create(host) }.
+// create() returns the rules (reset/update/onAction) plus two ways to show them:
+//   state()     -> plain snapshot drawn in 3D by games/<id>/src/view.js (default)
+//   render(ctx) -> flat 2D canvas, used when WebGL is missing or with ?2d
+// state() may include hud: [{ k, v, tone, pips: [on, total], bar }], floats: [{ x, y, txt, sub, big }] and
+// banner: { txt, sub, a }; those are drawn here as DOM so text stays sharp and readable.
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
   const PALETTE = { ink: '#0D0F22', cab: '#171A36', cab2: '#20244A', line: '#2E3366', text: '#ECEAFF', muted: '#A3A2CC', marquee: '#FFD23F', coral: '#FF5D73', cyan: '#3DDCFF', mint: '#5CF2A5' };
   const LOBBY = '../../';
+  const HERE = document.currentScript.src;
+  const FLAT = new URLSearchParams(location.search).has('2d');
   const def0 = Arcade.games[0];   // each cabinet page loads exactly one game module
 
   document.body.insertAdjacentHTML('beforeend',
@@ -17,7 +24,9 @@
     '<button class="btn" id="pause" type="button" aria-label="Pause">❚❚</button>' +
     '<button class="btn" id="mute" type="button" aria-label="Toggle sound">Sound on</button>' +
     '</div>' +
-    '<div class="play-area" id="area"><div class="screen" id="screen"><canvas id="cv"></canvas><div class="overlay" id="ov"></div></div></div>' +
+    '<div class="play-area" id="area"><canvas id="gl"></canvas><div class="screen" id="screen"><canvas id="cv"></canvas></div>' +
+    '<div class="hud" id="hud"></div><div class="floats" id="floats" aria-hidden="true"></div><div class="banner" id="banner" role="status" hidden></div>' +
+    '<div class="overlay" id="ov"></div></div>' +
     '<div class="pad" id="pad"></div></section>');
 
   // ---------- storage ----------
@@ -94,9 +103,50 @@
     buildPad(def.pad || ['left', 'up', 'down', 'right', 'action']);
     document.title = def.title + ' · Coin Slot';
     document.body.style.overflow = 'hidden';
-    fit();
+    booting = !FLAT;
     setState('ready');
+    if (FLAT) goFlat(); else load3D(def);
+    fit();
     last = 0; if (!raf) raf = requestAnimationFrame(frame);
+  }
+  // ---------- 3D view ----------
+  const gl = $('#gl'), root = document.documentElement;
+  let view3 = null, booting = false, lastState = null;
+  function goFlat() { view3 = null; booting = false; root.classList.remove('is-3d'); root.classList.add('is-flat'); fit(); if (state === 'ready') setState('ready'); }
+  async function load3D(def) {
+    try {
+      const mod = await import(new URL('../games/' + def.id + '/src/view.js', HERE).href);
+      const v = await mod.default(gl, { host: cur.host, def, onLost: goFlat });
+      if (!cur || cur.def !== def) return;
+      view3 = v; root.classList.add('is-3d'); fit();
+      v.update(cur.inst.state(), 0, now()); v.stage.render(0);   // compile shaders before the player can start
+      booting = false; if (state === 'ready') setState('ready');
+      requestAnimationFrame(() => gl.classList.add('on'));
+    } catch (e) { console.warn('3D view unavailable, using the flat screen:', e); goFlat(); }
+  }
+  const hudEl = $('#hud'), floatEl = $('#floats'), bannerEl = $('#banner');
+  let hudKey = '';
+  const floatNodes = new Map();
+  function paintHud(s) {
+    const key = JSON.stringify(s.hud || []);
+    if (key !== hudKey) {
+      hudKey = key;
+      hudEl.innerHTML = (s.hud || []).map((h) => '<div class="cell ' + (h.tone || '') + '"><span>' + h.k + '</span>' +
+        (h.v != null ? '<b>' + h.v + '</b>' : '') +
+        (h.pips ? '<i class="pips">' + Array.from({ length: h.pips[1] }, (_, i) => '<em class="' + (i < h.pips[0] ? 'on' : '') + '"></em>').join('') + '</i>' : '') +
+        (h.bar != null ? '<i class="meter"><em style="width:' + Math.round(h.bar * 100) + '%"></em></i>' : '') + '</div>').join('');
+    }
+    const live = new Set();
+    for (const f of s.floats || []) {
+      live.add(f);
+      let n = floatNodes.get(f);
+      if (!n) { n = document.createElement('div'); n.className = f.big ? 'big' : ''; n.textContent = f.txt; if (f.sub) { const x = document.createElement('small'); x.textContent = f.sub; n.appendChild(x); } floatEl.appendChild(n); floatNodes.set(f, n); }
+      const p = view3.project(f.x, f.y); n.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px) translate(-50%,-50%)';
+    }
+    for (const [f, n] of floatNodes) if (!live.has(f)) { n.remove(); floatNodes.delete(f); }
+    const b = state === 'playing' ? s.banner : null;
+    bannerEl.hidden = !b;
+    if (b) { const h = '<b>' + b.txt + '</b><span>' + (b.sub || '') + '</span>'; if (bannerEl.dataset.h !== h) { bannerEl.dataset.h = h; bannerEl.innerHTML = h; } bannerEl.style.opacity = b.a; }
   }
   function close() { location.href = LOBBY; }
 
@@ -105,13 +155,14 @@
     const d = cur.def;
     $('#pause').textContent = s === 'paused' ? '▶' : '❚❚';
     $('#pause').setAttribute('aria-label', s === 'paused' ? 'Resume' : 'Pause');
+    root.dataset.state = s;
     if (s === 'playing') { ov.hidden = true; ov.innerHTML = ''; return; }
     ov.hidden = false;
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     if (s === 'ready') {
-      ov.innerHTML = '<div class="panel"><h3>' + esc(d.title) + '</h3><p>' + esc(d.tagline) + '</p><ul>' +
+      ov.innerHTML = '<div class="panel"><span class="kicker">' + esc(d.genre) + '</span><h3>' + esc(d.title) + '</h3><p>' + esc(d.tagline) + '</p><ul>' +
         (d.controls || []).map((c) => '<li>' + esc(c) + '</li>').join('') +
-        '</ul><button class="btn primary" type="button" data-do="start">Start</button><span class="hint">Space, Enter or tap to start</span></div>';
+        '</ul><div class="row">' + (booting ? '<button class="btn primary" type="button" disabled>Setting the scene…</button>' : '<button class="btn primary" type="button" data-do="start">Start</button><span class="hint">Space, Enter or tap</span>') + '</div></div>';
     } else if (s === 'paused') {
       ov.innerHTML = '<div class="panel"><h3>Paused</h3><div class="row"><button class="btn primary" type="button" data-do="resume">Resume</button><button class="btn" type="button" data-do="quit">Quit to games</button></div><span class="hint">P or Esc to resume</span></div>';
     } else if (s === 'over') {
@@ -136,7 +187,7 @@
   });
   ov.addEventListener('pointerdown', (e) => { if (!e.target.closest('[data-do]')) { e.preventDefault(); } });
 
-  function start() { audio(); if (state === 'ready') { setState('playing'); } }
+  function start() { if (booting) return; audio(); if (state === 'ready') { setState('playing'); } }
   function again() {
     if (!cur) return;
     try { cur.inst.reset(); } catch (e) { console.error(e); }
@@ -197,17 +248,21 @@
   // pointer on canvas: move = pointer, tap = action, swipe = direction
   let pStart = null;
   function toLogical(e) {
+    if (view3) {
+      const r = gl.getBoundingClientRect();
+      return view3.pick((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2) || { x: cur.host.pointer.x, y: cur.host.pointer.y };
+    }
     const r = cv.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width * cur.def.width, y: (e.clientY - r.top) / r.height * cur.def.height };
   }
-  cv.addEventListener('pointerdown', (e) => {
+  for (const el of [cv, gl]) el.addEventListener('pointerdown', (e) => {
     if (!cur) return; e.preventDefault(); audio();
     if (e.pointerType === 'touch') document.documentElement.classList.add('touch');
     const p = toLogical(e); Object.assign(cur.host.pointer, p, { down: true, t: now() });
     pStart = { x: e.clientX, y: e.clientY, id: e.pointerId, swiped: false };
-    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   });
-  cv.addEventListener('pointermove', (e) => {
+  for (const el of [cv, gl]) el.addEventListener('pointermove', (e) => {
     if (!cur) return;
     const p = toLogical(e); Object.assign(cur.host.pointer, p, { t: now() });
     if (pStart && pStart.id === e.pointerId && !pStart.swiped && e.pointerType === 'touch') {
@@ -227,8 +282,7 @@
       pStart = null;
     }
   };
-  cv.addEventListener('pointerup', endPointer);
-  cv.addEventListener('pointercancel', endPointer);
+  for (const el of [cv, gl]) { el.addEventListener('pointerup', endPointer); el.addEventListener('pointercancel', endPointer); }
 
   // on-screen pad
   const PAD_LABEL = { left: '◀', right: '▶', up: '▲', down: '▼', action: 'GO' };
@@ -246,7 +300,7 @@
       pad.appendChild(b);
     });
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('touch');
-    requestAnimationFrame(fit);
+    requestAnimationFrame(() => fit());
   }
 
   $('#pause').addEventListener('click', () => { if (state === 'ready') start(); else togglePause(); });
@@ -256,9 +310,19 @@
   paintMute();
 
   // ---------- sizing ----------
-  function fit() {
+  let menuK = 1;       // 1 = menu open, 0 = playing
+  function fit(resize = true) {
     if (!cur) return;
     const d = cur.def;
+    if (view3) {
+      const w = Math.max(1, area.clientWidth), h = Math.max(1, area.clientHeight), narrow = w < 760;
+      const bar = $('.bar').offsetHeight;
+      if (resize) view3.stage.resize(w, h);
+      // menus sit on the left (or the bottom on phones); the scene slides over to make room for them
+      const m = menuK * menuK * (3 - 2 * menuK), panel = narrow && ov.firstElementChild ? ov.firstElementChild.offsetHeight + 40 : 0;
+      const side = Math.min(500, w * 0.42);
+      view3.layout(w, h, narrow ? { top: bar + 58 - 50 * m, bottom: Math.max(root.classList.contains('touch') ? 100 : 16, Math.min(h * 0.55, panel) * m), left: 8, right: 8 } : { top: bar + 18, bottom: 22, left: 24 + side * m, right: 24 });
+    }
     const aw = Math.max(100, area.clientWidth - 32), ah = Math.max(100, area.clientHeight - 28);
     const k = Math.min(aw / d.width, ah / d.height);
     const w = Math.floor(d.width * k), h = Math.floor(d.height * k);
@@ -268,7 +332,7 @@
     view = { k: (w / d.width) * dpr, ky: (h / d.height) * dpr };
   }
   if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(area);
-  window.addEventListener('resize', fit);
+  window.addEventListener('resize', () => fit());
 
   // ---------- loop ----------
   let raf = 0, last = 0;
@@ -279,6 +343,14 @@
     if (cur) {
       cur.host.time = now();
       if (state === 'playing') { try { cur.inst.update(dt); } catch (e) { console.error(e); } }
+      if (view3) {
+        const goal = state === 'playing' ? 0 : 1;
+        if (menuK !== goal) { menuK = goal > menuK ? Math.min(1, menuK + dt * 1.6) : Math.max(0, menuK - dt * 1.6); fit(false); }
+        const s = cur.inst.state(); lastState = s;
+        try { view3.update(s, state === 'paused' ? 0 : dt, now()); view3.stage.render(dt); paintHud(s); } catch (e) { console.error(e); goFlat(); }
+        return;
+      }
+      if (booting) return;
       ctx.setTransform(view.k, 0, 0, view.ky, 0, 0);
       ctx.save();
       try { cur.inst.render(ctx); } catch (e) { console.error(e); }
@@ -290,5 +362,5 @@
   open(def0);
   // mouse clicks on bar buttons shouldn't leave focus there (Space/Enter belong to the game)
   document.querySelectorAll('.bar .btn').forEach((b) => b.addEventListener('click', (e) => { if (e.detail > 0) b.blur(); }));
-  window.CoinSlot = { open: () => open(def0), close, get state() { return state; }, get score() { return cur ? cur.score : 0; } };
+  window.CoinSlot = { open: () => open(def0), close, get state() { return state; }, get score() { return cur ? cur.score : 0; }, get booting() { return booting; }, get view() { return view3; }, get snapshot() { return lastState; } };
 })();

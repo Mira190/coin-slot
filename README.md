@@ -2,12 +2,13 @@
 
 *English · [中文](README.zh-CN.md)*
 
-**A browser arcade of eleven original games: six full 3D titles and five quick 2D cabinets.** Nothing to install and no account: open the lobby, walk down a neon arcade hall, and pick a machine. Every model, texture, level and sound is generated in code, so the whole arcade is a folder of plain HTML and JavaScript.
+**A browser arcade of twelve original games: seven short 3D showpieces and five quick cabinet games.** Nothing to install and no account: open the lobby, walk down a neon arcade hall, and pick a machine. Every model, texture, level and sound is generated in code, so the whole arcade is a folder of plain HTML and JavaScript.
 
 | | | |
 |:-:|:-:|:-:|
-| ![Windrift](games/windrift/poster.webp) **风驰 Windrift**<br>kart racing | ![Cargo Deck](games/cargo-deck/poster.webp) **Cargo Deck**<br>team shooter | ![Twin Gate](games/twin-gate/poster.webp) **双门 Twin Gate**<br>portal puzzles |
-| ![Folded Steps](games/folded-steps/poster.webp) **折阶 Folded Steps**<br>impossible geometry | ![Pelican Pedal](games/pelican-pedal/poster.webp) **Pelican Pedal**<br>scenic ride | ![Cloudspire](games/cloudspire/poster.webp) **Cloudspire**<br>sky runner |
+| ![Last Relay](games/last-relay/poster.webp) **Last Relay**<br>first-person shooter | | |
+| ![Windrift](games/windrift/poster.webp) **风驰 Windrift**<br>coast road racing | ![Cargo Deck](games/cargo-deck/poster.webp) **Cargo Deck**<br>team shooter | ![Twin Gate](games/twin-gate/poster.webp) **双门 Twin Gate**<br>portal puzzles |
+| ![Folded Steps](games/folded-steps/poster.webp) **折阶 Folded Steps**<br>impossible architecture | ![Pelican Pedal](games/pelican-pedal/poster.webp) **Pelican Pedal**<br>harbour delivery ride | ![Cloudspire](games/cloudspire/poster.webp) **Cloudspire**<br>runner above the clouds |
 
 ## Play in 30 seconds
 
@@ -25,7 +26,7 @@ Then open **http://localhost:8000**. Each game also runs on its own at `games/<i
 
 To put it online, upload the folder as-is to any static host (GitHub Pages, Cloudflare Pages, Netlify, S3). There's no build step.
 
-**What you need:** a recent desktop Chrome, Edge, Firefox or Safari with WebGL 2. Phones work for most games through touch controls. Cargo Deck and Twin Gate are made for keyboard and mouse. An internet connection is used for exactly two things: three.js from the jsDelivr CDN and fonts from Google Fonts.
+**What you need:** a recent desktop Chrome, Edge, Firefox or Safari with WebGL 2. Every game has touch controls and a phone layout, but the 3D games are heavy: they lower their own quality when frames get slow, and a desktop with a graphics card shows them best. An internet connection is used for exactly two things: three.js from the jsDelivr CDN and fonts from Google Fonts.
 
 ## The games
 
@@ -33,14 +34,15 @@ To put it online, upload the folder as-is to any static host (GitHub Pages, Clou
 
 | Game | What it is | Try this |
 |---|---|---|
-| **风驰 Windrift** | Arcade kart racing. Four circuits (night city, windmill bay, glacier, desert pyramids), eight racers, speed, item and time-trial modes, and a drift-and-boost technique system. | Hold **Shift** through a corner, then tap **↑** the moment the boost light flashes. |
-| **Cargo Deck** | A 5v5 team shooter on a moored container freighter: deathmatch or elimination rounds against bots, seven weapons and three grenade types. | Hold the bridge windows with the bolt-action sniper, or rush the flank pipe. |
-| **双门 Twin Gate** | A first-person puzzle game with two linked doorways. Fifteen test trials and a rooftop escape, with an evaluator who narrates your every step. | Fall into one gate and fly out of the other at the same speed. |
-| **折阶 Folded Steps** | Impossible-geometry puzzles: twelve levels where paths exist only from where you're looking. Includes a level workshop with a built-in solver. | Turn a crank until two far-apart ledges line up on screen, then walk across. |
-| **Pelican Pedal** | A great white pelican on a bicycle, circling a coastal island below snowy peaks, from sunrise to the Milky Way. Half a ride, half a camera showcase. | Press **P** for photo mode and scrub the time of day to sunset. |
-| **Cloudspire** | An endless runner across broken causeways above a sea of clouds, with a storm spirit on your heels. | Bank shards and spend 100 on a shielded start. |
+| **Last Relay** | Hold one rain-soaked loading yard through four waves of robot dogs, winged drones that dive in a swarm, and a slow tracked breaker with a shield across its front. Two to four minutes. | Get behind the breaker: the radiator on its back takes five times the damage. |
+| **风驰 Windrift** | Three laps of a short coast road in the last sun after a shower, against four rivals. A cliff straight, a rock gallery, olive groves, a hairpin and a village arch. | Hold the drift through a bend until the bar is full, then let go for the long boost. |
+| **Cargo Deck** | Four against four on the deck of a container ship at sea. A crane moves one container during the match, closing one lane and opening another. | Call the crane from a yellow control box while someone stands under the load. |
+| **双门 Twin Gate** | A first-person puzzle in a flooded tide-power hall. A projector opens two linked gates on copper sheets, and you have five rooms to get the sluice open. About ten minutes. | Fall into one gate and fly out of the other at the same speed. |
+| **折阶 Folded Steps** | Five architectural models on a collector's table. Their roads do not meet, except from where you stand. | Turn the brass crank until two far-apart ledges line up on screen, then walk across. |
+| **Pelican Pedal** | A pelican on a vintage bicycle, three laps of a wet timber pier, thirty fish to deliver. | A full pouch pays double and makes the bicycle top-heavy. |
+| **Cloudspire** | Carry a bronze bell along a ruined causeway above the clouds while the Hollow runs beside you. About a minute to the tower, then as far as you can. | Small bells push the Hollow back. |
 
-### Mini cabinets: 2D
+### Mini cabinets
 
 | Game | Genre | Controls |
 |---|---|---|
@@ -55,17 +57,21 @@ All five cabinets support swipe and tap on phones, **P** to pause, and remember 
 <details>
 <summary><b>Full controls for the 3D games</b></summary>
 
-**风驰 Windrift**: ↑ accelerate (tap on the boost light for a micro-boost) · ↓ brake · ← → steer · **Shift** drift · **Ctrl** or **Space** nitro / item 1 · **Z / X** items · **R** back on track · **C** camera · **Esc** pause · **M** mute. Gamepads and touch are supported. With WASD, use Space for nitro, because browsers don't let a page block Ctrl+W.
+**Last Relay**: **WASD** move · mouse look · left click fire · right click aim · **Shift** sprint · **R** reload · **Space** jump · **C** crouch · **E** pulse.
 
-**Cargo Deck**: **WASD** move · mouse look (click to lock the pointer) · left click fire · right click aim/scope · **Shift** walk quietly · **C/Ctrl** crouch · **Space** jump · **R** reload · **1–4** primary / pistol / knife / grenade · **G** grenade type · **Q** last weapon · **F** inspect · **Tab** scoreboard · **Esc** settings.
+**风驰 Windrift**: **WASD** or arrows drive · hold **Shift** or **Space** to drift · **C** camera · **R** back on track. Gamepads work too.
 
-**双门 Twin Gate**: mouse look · left click / **Q** first gate (or throw a held block) · right click second gate (or drop it) · **WASD** move · **Space** jump · **E** pick up / use · **R** restart the trial · **Esc** pause · **M** mute.
+**Cargo Deck**: **WASD** move · mouse look · left click fire · right click aim · **1 2 3** or wheel weapons · **Shift** sprint · **C** crouch · **Space** jump · **R** reload · **E** crane control box.
 
-**折阶 Folded Steps**: click or tap a tile to walk there · drag red handles to turn or slide mechanisms · **Tab** + **Q/E** does the same from the keyboard · **Z** undo · **R** restart · **H** hint · **Esc** map.
+**双门 Twin Gate**: **WASD** move · mouse look · left click / **Q** jade gate · right click red gate · **Space** jump · **E** lift, set down · **R** back to dry ground.
 
-**Pelican Pedal**: **W/↑** pedal · **S/↓** brake · **A D / ← →** steer · **F** open the pouch wide · **Space** hop · **Shift** wing-lift wheelie · **B** bell · **C** or **1–5** cameras · **P** photo mode · **H** hide the HUD · **Esc** settings.
+**折阶 Folded Steps**: click or tap a stone to walk · drag the crank, or **Q/E** · **Z** undo · **R** restart · **H** hint.
 
-**Cloudspire**: ← → change lane, or turn at corners · ↑ / **Space** jump · ↓ slide · swipe on touch screens.
+**Pelican Pedal**: **A D / ← →** steer · **Space** flap, hold to glide · **W S** pedal harder, brake · **B** bell · **R** restart.
+
+**Cloudspire**: ← → change lane · ↑ / **Space** jump · ↓ slide · swipe on touch screens.
+
+In all of these **Esc** pauses and **M** turns the sound off.
 
 </details>
 
@@ -73,22 +79,22 @@ All five cabinets support swipe and tap on phones, **P** to pause, and remember 
 
 ```
 index.html             the lobby: a live 3D arcade hall that lists every game
-arcade/                shared pieces: the game catalog, lobby, 2D cabinet engine, styles
+arcade/                shared pieces: the game catalog, lobby, cabinet engine, styles
 games/<id>/            one folder per game, each playable on its own
   index.html + src/      3D games: native ES modules, three.js via an import map
-  game.js                2D games: one module that runs inside the shared cabinet
-  card.js                the 3D game's lobby card (title, animated preview, high score)
-  poster.webp            lobby artwork (plus a short preview.webm where available)
+  game.js + src/         cabinet games: a module that runs inside the shared cabinet
+  card.js                the 3D game's lobby card (title, card art, high score)
+  poster.webp            lobby artwork
 ```
 
 - **No build step, no dependencies to install.** Everything is hand-written JavaScript. The 3D games use [three.js](https://threejs.org) r186, loaded from a CDN.
 - **Generated, not downloaded.** Terrain, buildings, characters, textures and every sound effect and music loop are produced at runtime, with no image or audio assets. The posters are real screenshots, used only by the lobby.
 - **Private by default.** There's no analytics, no accounts and no server. High scores and settings stay in your browser's local storage.
-- **Adding a game** takes a folder and one line: put the game in `games/<id>/` and add `{ id: '<id>' }` to `arcade/registry.js`. A 3D game provides `index.html` and a `card.js`; a 2D game provides a `game.js` for the shared cabinet.
+- **Adding a game** takes a folder and one line: put the game in `games/<id>/` and add `{ id: '<id>' }` to `arcade/registry.js`. A 3D game provides `index.html` and a `card.js`; a cabinet game provides a `game.js` for the shared cabinet.
 
 ## About the games
 
-Every title, character, level, map, model, texture and sound here was created for this project. The games draw on familiar genres (kart racing, team shooters, portal and impossible-geometry puzzles, endless runners and classic arcade formats) but use no names, artwork, levels or other material from any existing game.
+Every title, character, level, map, model, texture and sound here was created for this project. The games draw on familiar genres (road racing, team shooters, portal and impossible-geometry puzzles, endless runners and classic arcade formats) but use no names, artwork, levels or other material from any existing game.
 
 ## License
 

@@ -412,9 +412,9 @@
 
       // gates
       for (const g of s.gates) g.x -= dx;
-      if (s.gates.length && s.gates[0].x < -GATE_W - 10) s.gates.shift();
+      if (s.gates.length && s.gates[0].x < -GATE_W - 480) s.gates.shift();
       const last = s.gates[s.gates.length - 1];
-      if (!last || last.x < W + 10) addGate((last ? last.x : W) + SPACING, false);
+      if (!last || last.x < W + 440) addGate((last ? last.x : W) + SPACING, false);
 
       // collisions
       if (s.y - 20 < 0) { s.y = 20; die('top'); return; }
@@ -547,8 +547,19 @@
       }
     }
 
+    // snapshot for the 3D view, in screen units (y down, water at WATER)
+    function state() {
+      const s = st, t = host.time;
+      return {
+        y: s.started ? s.y : 300 + Math.sin(t * 2.2) * 7, ang: s.started ? s.ang : Math.sin(t * 1.6) * 0.06, tassel: s.started ? s.tassel : Math.sin(t * 2.6) * 0.5,
+        bright: s.dead ? Math.max(0, 1 - s.deathT * 2) : 1, scroll: s.scroll, dead: s.dead, deathKind: s.deathKind, flash: s.flash, shake: s.shake, parts: s.parts, floats: s.texts,
+        gates: s.gates.map((g) => ({ ref: g, x: g.x, y: gapY(g), gap: g.gap, bob: !!g.amp, seed: g.seed })),
+        hud: [{ k: 'Gates', v: s.score }]
+      };
+    }
+
     reset();
-    return { reset, update, render, onAction };
+    return { reset, update, render, state, onAction };
   }
 
   Arcade.register({

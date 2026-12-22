@@ -158,6 +158,7 @@
   }
 
   // ---------- game ----------
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
   function create(host) {
     let board, bag, queue, cur, score, lines, level, fallAcc, lockT, lockResets, lowestY;
     let dasDir, dasT, clearing, over, overAt, shake, parts, texts, flashes, trails, levelPulse, pieceN, shakeT = 0;
@@ -515,6 +516,17 @@
         // lock delay
         if (grounded()) { lockT += dt; if (lockT >= LOCK) lock(); }
         else lockT = 0;
+      },
+      // snapshot for the 3D view, in well cells (row 0 = top visible row)
+      state() {
+        shake = Math.max(0, shake - (host.time - (shakeT || host.time))); shakeT = host.time;
+        const h = stackHeight();
+        return {
+          board, cur, over, overAt, clearing, clearDur: CLEAR_DUR, queue, flashes, trails, parts, shake, hid: HID, rot: ROT,
+          ghostY: cur && !over ? ghostY() : null, fall: cur && !over && !grounded() ? clamp01(fallAcc / gravity()) : 0,
+          lockK: cur && grounded() ? Math.min(1, lockT / LOCK) : 0, floats: texts, danger: h >= 15 && !over,
+          hud: [{ k: 'Level', v: level }, { k: 'Lines', v: lines }, { k: 'To next level', pips: [lines % 10, 10] }]
+        };
       },
       render(ctx) {
         const T = host.time;

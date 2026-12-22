@@ -1,63 +1,28 @@
-// Lobby card for 双门 Twin Gate (the game itself is index.html + src/).
+// Lobby card for 双门 Twin Gate: the two gates across the canal, the diver between them, and the water under both.
 Arcade.register({
-  id: 'twin-gate', title: '双门 Twin Gate', genre: '3D gate puzzler',
-  tagline: 'Two linked doorways, fifteen trials, one evaluator keeping count. Fall in one gate, fly out the other.',
-  controls: 'Mouse look · click gates · WASD · E hold',
-  hi() {
-    try { const s = JSON.parse(localStorage.getItem('twin-gate.v1')); const n = s && s.done ? Object.keys(s.done).length : 0; return ['TRIALS', String(n).padStart(2, '0') + '/16']; } catch (e) { return ['TRIALS', '00/16']; }
-  },
+  id: 'twin-gate', title: '双门 Twin Gate', genre: 'First-person puzzle',
+  tagline: 'A flooded power hall, a projector, two linked gates. Walk in one, come out of the other.',
+  controls: 'Mouse look · click gates · WASD · E lift',
   art(c, w, h, t) {
-    // a white test chamber in one-point perspective; a figure loops out of vermilion and into jade
-    const vx = w * 0.5, vy = h * 0.46, bw = w * 0.34, bh = h * 0.42;               // back wall rectangle
-    const bl = vx - bw / 2, br = vx + bw / 2, bt = vy - bh / 2, bb = vy + bh / 2;
-    const P = (pts, fill) => { c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.closePath(); c.fillStyle = fill; c.fill(); };
-    P([0, 0, w, 0, br, bt, bl, bt], '#c9cdc9');                                       // ceiling
-    P([0, h, w, h, br, bb, bl, bb], '#6f7672');                                       // floor
-    P([0, 0, bl, bt, bl, bb, 0, h], '#e3e6e2');                                       // left wall
-    P([w, 0, br, bt, br, bb, w, h], '#d5d9d5');                                       // right wall
-    c.fillStyle = '#eceee9'; c.fillRect(bl, bt, bw, bh);                              // back wall
-    // panel seams converging to the vanishing point
-    c.strokeStyle = 'rgba(40,48,46,.18)'; c.lineWidth = 1;
-    for (let k = 1; k < 5; k++) { const x = bl + bw * k / 5; c.beginPath(); c.moveTo(x, bt); c.lineTo(x, bb); c.stroke(); }
-    for (let k = 1; k < 4; k++) { const y = bt + bh * k / 4; c.beginPath(); c.moveTo(bl, y); c.lineTo(br, y); c.stroke(); }
-    for (let k = 0; k < 6; k++) { const f = k / 6; c.beginPath(); c.moveTo(bl + (0 - bl) * f * 0, bt + (bb - bt) * f); c.lineTo(0, h * f); c.stroke(); c.beginPath(); c.moveTo(br, bt + (bb - bt) * f); c.lineTo(w, h * f); c.stroke(); }
-    for (let k = 1; k < 7; k++) { const x = bl + bw * k / 7; c.beginPath(); c.moveTo(x, bb); c.lineTo(vx + (x - vx) * 3.2, h); c.stroke(); }
-    // ceiling lamps
-    c.fillStyle = 'rgba(255,255,255,.95)'; P([vx - 18, bt - 6, vx + 18, bt - 6, vx + 40, 10, vx - 40, 10], 'rgba(255,255,255,.9)');
-    // gates with flickering rims
-    const gate = (x, y, rx, ry, col, glow, inner) => {
-      c.save();
-      c.fillStyle = inner; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill();
-      for (let k = 0; k < 3; k++) { c.strokeStyle = k ? glow : col; c.lineWidth = [3, 7, 12][k]; c.globalAlpha = [1, 0.35, 0.15][k] * (0.85 + 0.15 * Math.sin(t * 9 + k + x)); c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.stroke(); }
-      c.globalAlpha = 1;
-      for (let k = 0; k < 10; k++) { const a = t * 1.7 + k * 0.63 + x; c.fillStyle = col; c.globalAlpha = 0.5 + 0.5 * Math.sin(t * 5 + k); c.beginPath(); c.arc(x + Math.cos(a) * rx * 1.05, y + Math.sin(a) * ry * 1.05, 1.3, 0, 7); c.fill(); }
-      c.restore();
+    const y0 = h * 0.7, g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#6b665a'); g.addColorStop(0.5, '#37352f'); g.addColorStop(1, '#1d1d1a'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(15,14,12,.55)'; c.lineWidth = Math.max(1, w * 0.004); for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(w * i / 6, 0); c.lineTo(w * i / 6, y0); c.stroke(); } c.beginPath(); c.moveTo(0, h * 0.34); c.lineTo(w, h * 0.34); c.stroke();
+    c.fillStyle = 'rgba(15,14,12,.6)'; for (let i = 0; i < 12; i++) { c.beginPath(); c.arc(w * ((i % 6) / 6 + 0.04), h * (i < 6 ? 0.1 : 0.46), w * 0.005, 0, 7); c.fill(); }
+    // window and its shaft
+    c.fillStyle = '#fff0d2'; c.fillRect(w * 0.36, h * 0.05, w * 0.16, h * 0.17); c.strokeStyle = '#2a2824'; c.lineWidth = w * 0.004; for (let i = 0; i <= 3; i++) { c.beginPath(); c.moveTo(w * (0.36 + i * 0.0533), h * 0.05); c.lineTo(w * (0.36 + i * 0.0533), h * 0.22); c.stroke(); } c.beginPath(); c.moveTo(w * 0.36, h * 0.135); c.lineTo(w * 0.52, h * 0.135); c.stroke();
+    const s = c.createLinearGradient(w * 0.44, h * 0.1, w * 0.7, y0); s.addColorStop(0, 'rgba(255,226,176,.34)'); s.addColorStop(1, 'rgba(255,226,176,0)'); c.fillStyle = s; c.beginPath(); c.moveTo(w * 0.36, h * 0.05); c.lineTo(w * 0.52, h * 0.05); c.lineTo(w * 0.86, y0); c.lineTo(w * 0.6, y0); c.fill();
+    const wg = c.createLinearGradient(0, y0, 0, h); wg.addColorStop(0, '#12150f'); wg.addColorStop(1, '#050706'); c.fillStyle = wg; c.fillRect(0, y0, w, h - y0);
+    const arch = (x, y, a, b) => { c.beginPath(); c.moveTo(x - a, y); c.lineTo(x - a, y - b + a); c.arc(x, y - b + a, a, Math.PI, 0); c.lineTo(x + a, y); c.closePath(); };
+    const gate = (x, a, b, col, rgb) => {
+      c.fillStyle = '#a5532f'; c.fillRect(x - a * 1.6, y0 - b * 1.22, a * 3.2, b * 1.22); c.fillStyle = 'rgba(70,130,105,.45)'; c.fillRect(x + a * 1.1, y0 - b * 1.1, a * 0.2, b * 0.5);
+      c.save(); c.shadowColor = col; c.shadowBlur = w * 0.05; c.fillStyle = '#2b2d28'; arch(x, y0, a, b); c.fill(); c.strokeStyle = col; c.lineWidth = w * 0.008; for (let k = 0; k < 2; k++) c.stroke(); c.shadowBlur = 0; c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = w * 0.002; c.stroke(); c.restore();
+      c.save(); c.globalAlpha = 0.55; c.strokeStyle = col; c.lineWidth = w * 0.005; c.beginPath(); for (const e of [-1, 1]) for (let i = 0; i <= 14; i++) { const v = i / 14, q = x + e * a + Math.sin(v * 16 + t * 2.2 + e) * w * 0.004; i ? c.lineTo(q, y0 + v * b * 0.62) : c.moveTo(q, y0); } c.stroke(); c.restore();
+      const f = c.createRadialGradient(x, y0 - b * 0.5, 0, x, y0 - b * 0.5, b * 1.4); f.addColorStop(0, `rgba(${rgb},.28)`); f.addColorStop(1, `rgba(${rgb},0)`); c.fillStyle = f; c.fillRect(x - b * 1.4, y0 - b * 1.9, b * 2.8, b * 2.8);
     };
-    // jade on the left wall: its view shows a small vermilion gate far away (recursion)
-    gate(w * 0.13, h * 0.52, 11, 34, '#2fe6c0', '#7fffe6', '#2c3431');
-    c.fillStyle = '#e6e9e5'; c.beginPath(); c.ellipse(w * 0.13, h * 0.52, 8, 29, 0, 0, 7); c.fill();
-    c.strokeStyle = '#ff5a36'; c.lineWidth = 1.5; c.beginPath(); c.ellipse(w * 0.13 + 1, h * 0.5, 3, 9, 0, 0, 7); c.stroke();
-    // vermilion on the back wall, low
-    const gx = vx + bw * 0.18, gy = bb - 22;
-    gate(gx, gy, 12, 21, '#ff5a36', '#ffb09a', '#3b302c');
-    c.fillStyle = '#d7dbd7'; c.beginPath(); c.ellipse(gx, gy, 9, 17, 0, 0, 7); c.fill();
-    // the flying figure: out of vermilion, over the room, into jade
-    const T = (t * 0.42) % 1, x0 = gx, y0 = gy, x1 = w * 0.13, y1 = h * 0.52;
-    const fx = x0 + (x1 - x0) * T, fy = y0 + (y1 - y0) * T - Math.sin(T * Math.PI) * 70;
-    for (let k = 1; k < 7; k++) { const tt = Math.max(0, T - k * 0.025); const tx = x0 + (x1 - x0) * tt, ty = y0 + (y1 - y0) * tt - Math.sin(tt * Math.PI) * 70; c.fillStyle = `rgba(255,120,80,${0.3 - k * 0.04})`; c.beginPath(); c.arc(tx, ty, 4 - k * 0.4, 0, 7); c.fill(); }
-    c.save(); c.translate(fx, fy); c.rotate(-0.8 + T * 2.2);
-    c.fillStyle = '#1b2023'; c.beginPath(); c.arc(0, -8, 3.2, 0, 7); c.fill(); c.fillRect(-2.5, -5, 5, 9);
-    c.strokeStyle = '#1b2023'; c.lineWidth = 2.2; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-1, 4); c.lineTo(-4, 10); c.moveTo(1, 4); c.lineTo(4, 9); c.moveTo(-2, -3); c.lineTo(-6, 1); c.moveTo(2, -3); c.lineTo(7, -5); c.stroke();
-    c.fillStyle = '#eef0ec'; c.fillRect(4, -7, 6, 3); c.restore();
-    // a block on a button
-    const bx = vx - bw * 0.3, by = bb + 30;
-    c.fillStyle = '#2b3034'; c.beginPath(); c.ellipse(bx, by + 6, 20, 5, 0, 0, 7); c.fill();
-    c.fillStyle = '#c9392a'; c.beginPath(); c.ellipse(bx, by + 4, 15, 3.6, 0, 0, 7); c.fill();
-    c.fillStyle = '#b9bdbc'; c.fillRect(bx - 9, by - 13, 18, 17); c.fillStyle = '#9ea3a2'; c.fillRect(bx - 6, by - 10, 12, 11);
-    c.strokeStyle = `rgba(160,255,230,${0.6 + 0.4 * Math.sin(t * 3)})`; c.lineWidth = 1.6; c.beginPath(); c.arc(bx, by - 4.5, 3.5, 0, 7); c.stroke();
-    // soft vignette
-    const v = c.createRadialGradient(vx, vy, 40, vx, vy, w * 0.75); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(10,14,16,.45)');
-    c.fillStyle = v; c.fillRect(0, 0, w, h);
-  }
+    gate(w * 0.17, w * 0.085, h * 0.46, '#4fe6a6', '79,230,166'); gate(w * 0.68, w * 0.07, h * 0.39, '#ff5a35', '255,90,53');
+    // the diver
+    const x = w * 0.82, k = h * 0.36, y = y0 + h * 0.005; c.fillStyle = '#7d7460'; c.fillRect(x - k * 0.13, y - k * 0.42, k * 0.11, k * 0.4); c.fillRect(x + k * 0.02, y - k * 0.42, k * 0.11, k * 0.4); c.beginPath(); c.ellipse(x, y - k * 0.55, k * 0.17, k * 0.2, 0, 0, 7); c.fill(); c.fillStyle = '#3a2b1c'; c.fillRect(x - k * 0.16, y - k * 0.05, k * 0.15, k * 0.05); c.fillRect(x + k * 0.01, y - k * 0.05, k * 0.15, k * 0.05);
+    c.strokeStyle = '#8b816b'; c.lineWidth = k * 0.09; c.lineCap = 'round'; c.beginPath(); c.moveTo(x + k * 0.04, y - k * 0.62); c.lineTo(x - k * 0.04, y - k * 0.46); c.lineTo(x - k * 0.24, y - k * 0.52); c.stroke(); c.fillStyle = '#c98a3a'; c.fillRect(x - k * 0.44, y - k * 0.57, k * 0.24, k * 0.07); c.fillStyle = '#7df0c0'; c.fillRect(x - k * 0.38, y - k * 0.56, k * 0.14, k * 0.022);
+    const cg = c.createRadialGradient(x - k * 0.05, y - k * 0.95, 0, x, y - k * 0.88, k * 0.17); cg.addColorStop(0, '#f0b070'); cg.addColorStop(1, '#7a3a1c'); c.fillStyle = cg; c.beginPath(); c.ellipse(x, y - k * 0.72, k * 0.2, k * 0.06, 0, 0, 7); c.fill(); c.beginPath(); c.arc(x, y - k * 0.88, k * 0.14, 0, 7); c.fill(); c.fillStyle = '#16110c'; c.strokeStyle = '#e0a24a'; c.lineWidth = k * 0.022; c.beginPath(); c.arc(x - k * 0.06, y - k * 0.88, k * 0.055, 0, 7); c.fill(); c.stroke();
+  },
+  hi() { try { const s = +localStorage.getItem('twin-gate-best'); return s ? ['BEST', Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')] : null; } catch (e) { return null; } }
 });

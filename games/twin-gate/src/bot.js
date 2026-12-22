@@ -1,90 +1,39 @@
-// Runs a chamber's scripted solution through the real controls: it only turns the view, holds keys and presses
-// buttons, one physics step at a time. Used by the verification harness and the "watch the evaluator" autoplay.
-import { player } from './player.js';
+// Plays the hall through the same inputs a person has: turn, walk, jump, use, fire. Used to prove the rooms.
+import { gates } from './gates.js';
+import { pl, S, cmd, eye, fire, use, weight, step as simStep } from './sim.js';
 
-const TURN = 7; // rad/s view turn rate
-export function makeBot(steps, api) {
-  const bot = { i: 0, t: 0, done: false, failed: null, log: [] };
-  const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
-  const turnTo = (yaw, pitch, dt) => {
-    const dy = wrap(yaw - player.yaw), dp = pitch - player.pitch, k = TURN * dt;
-    player.yaw = wrap(player.yaw + Math.max(-k, Math.min(k, dy)));
-    player.pitch += Math.max(-k, Math.min(k, dp));
-    return Math.abs(dy) < 0.01 && Math.abs(dp) < 0.01;
-  };
-  const aimAt = (x, y, z) => { const e = api.eye(); const dx = x - e.x, dy = y - e.y, dz = z - e.z; return [Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))]; };
-  const keys = (f) => { player.botKeys = { f, b: 0, l: 0, r: 0 }; };
-  bot.step = (dt) => {
-    if (bot.done || bot.failed) { keys(0); return; }
-    const s = steps[bot.i]; if (!s) { bot.done = true; keys(0); return; }
-    const first = bot.t === 0; bot.t += dt;
-    const next = (ok = true, why) => { keys(0); if (!ok) { bot.failed = `step ${bot.i} ${JSON.stringify(s)}: ${why}`; return; } bot.log.push(`${bot.i} ${s[0]} ok @${bot.t.toFixed(2)}s`); bot.i++; bot.t = 0; bot.tp = api.teleports(); };
-    if (first) bot.tp = api.teleports();
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+export const SOLUTION = {
+  Intake: [['enter', 0], ['go', 8.2, 5.1], ['look', 8.45, 1.1, 6.45], ['use'], ['go', 8.2, 5.1], ['wait', 1.4], ['go', 10.4, 5.1]],
+  Sill: [['shoot', 0, 12.4, 1.2, 0], ['go', 12, 4.6], ['shoot', 1, 19, 5.5, 1.9], ['enter', 0], ['go', 17.4, 5.1], ['go', 20.6, 5.1]],
+  Scale: [['shoot', 0, 22, 4.4, 0], ['shoot', 1, 30.4, 7.7, 1.4], ['enter', 0], ['look', 'weight'], ['use'], ['go', 27.9, 1.9], ['hold', 0, 26.4, 3.4], ['go', 23.6, 4.9], ['look', 21.9, 3.5, 4.9], ['wait', 0.4], ['near', 21.9, 4.9], ['use'], ['until', () => S.doors[1] > 0.95], ['go', 24.5, 5.8], ['go', 28.8, 5.8], ['go', 28.8, 8.6]],
+  Head: [['go', 29.1, 11.55], ['shoot', 0, 29.1, -5, 13.6], ['shoot', 1, 33, 7.4, 17.1], ['drop', 29.1, 13], ['go', 17, 13], ['go', 14.5, 12.2], ['go', 12, 12.2]],
+  Wheel: [['go', 10, 11.4], ['shoot', 0, 4.4, 2.2, 7.6], ['go', 10.4, 12.6], ['shoot', 1, 13, 4.6, 15.2], ['until', () => S.doors[2] > 0.95, 8], ['go', 3.4, 11.4], ['shoot', 0, 0, 1.2, 10.8], ['shoot', 1, 1.8, 6.8, 21], ['enter', 0], ['go', 1.4, 18.5], ['go', -2, 18.5]]
+};
+export function runBot(steps, { dt = 1 / 120, max = 60, jitter = 0, each } = {}) {
+  let i = 0, t = 0, total = 0, st = {}; const log = [];
+  const turn = (y, p, r = 5) => { const a = wrap(y - pl.yaw), b = p - pl.pitch, k = r * dt; pl.yaw += Math.max(-k, Math.min(k, a)); pl.pitch += Math.max(-k, Math.min(k, b)); return Math.abs(a) < 0.012 && Math.abs(b) < 0.012; };
+  const at = (x, y, z) => { const e = eye(); return [Math.atan2(-(x - e.p.x), -(z - e.p.z)), Math.atan2(y - e.p.y, Math.hypot(x - e.p.x, z - e.p.z))]; };
+  const j = () => (Math.random() - 0.5) * 2 * jitter, stop = () => { cmd.x = cmd.z = 0; };
+  const go = (x, z, tol = 0.25, face) => { const dx = x - pl.p.x, dz = z - pl.p.z, d = Math.hypot(dx, dz), y = Math.atan2(-dx, -dz); if (face == null) turn(y, 0, 6); const k = Math.min(1, Math.max(0.3, d)), a = wrap(y - pl.yaw); cmd.z = Math.cos(a) * k; cmd.x = -Math.sin(a) * k; if (d < tol) { stop(); return true; } return false; };
+  while (i < steps.length) {
+    const s = steps[i]; let ok = false; if (t === 0) st = { j: [j(), j(), j()], g: gates.map((g) => g.age), p: pl.p.clone() };
     switch (s[0]) {
-      case 'wait': keys(0); if (bot.t >= s[1]) next(); break;
-      case 'goto': { // targets may be expressions, e.g. the x of the bridge as it actually lies
-        const tx = typeof s[1] === 'string' ? api.num(s[1]) : s[1], tz = typeof s[2] === 'string' ? api.num(s[2]) : s[2];
-        const p = player.body.position, dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), tol = s[3] ?? 0.35;
-        if (d < tol) { keys(0); if (Math.hypot(player.body.velocity.x, player.body.velocity.z) < 0.6 || bot.t > 12) next(); break; }
-        const yaw = Math.atan2(-dx, -dz);
-        if (!player.grounded && bot.t > 0.3) { keys(0); if (bot.t > 20) next(false, 'goto: airborne too long'); break; } // no steering mid-air
-        turnTo(yaw, 0, dt);
-        const off = Math.abs(wrap(yaw - player.yaw));
-        keys(off < 0.5 ? (d < 0.9 ? Math.max(0.25, d / 0.9) : 1) : 0);
-        if (bot.t > 20) next(false, 'goto timeout at ' + [p.x, p.y, p.z].map((v) => v.toFixed(2)));
-        break;
-      }
-      case 'walk': {
-        const yaw = s[1] * Math.PI / 180; const ok = turnTo(yaw, 0, dt);
-        keys(ok || bot.t > 0.3 ? 1 : 0);
-        if (api.teleports() !== bot.tp) next(); else if (bot.t > s[2]) next(s[3] !== 'gate', 'no gate crossed');
-        break;
-      }
-      case 'look': case 'shoot': {
-        const [yaw, pitch] = aimAt(s[s[0] === 'look' ? 1 : 2], s[s[0] === 'look' ? 2 : 3], s[s[0] === 'look' ? 3 : 4]);
-        keys(0);
-        if (turnTo(yaw, pitch, dt) || bot.t > 1.5) {
-          if (s[0] === 'shoot' && !api.fire(s[1])) { next(false, 'gate did not open'); break; }
-          next();
-        }
-        break;
-      }
-      case 'hold': { // hold forward at a yaw until a condition is true
-        turnTo(s[1] * Math.PI / 180, 0, dt); keys(1);
-        if (api.test(s[2])) { bot.log.push(`${bot.i} hold ok @${bot.t.toFixed(2)}s`); bot.i++; bot.t = 0; bot.tp = api.teleports(); }
-        else if (bot.t > (s[3] || 10)) next(false, 'hold timed out: ' + s[2]);
-        break;
-      }
-      case 'enter': { // ['enter', gate, timeout, approach]: line up in front of a wall gate as placed, then walk in
-        const g = api.gate(s[1]), p = player.body.position, back = s[3] ?? 1.6;
-        if (!g.open) { keys(0); if (bot.t > 2) next(false, 'enter: gate closed'); break; }
-        if (api.teleports() !== bot.tp) { next(); break; }
-        const ax = g.c.x + g.n.x * back, az = g.c.z + g.n.z * back, d = Math.hypot(ax - p.x, az - p.z);
-        if (bot.lined === undefined || bot.t < 0.02) bot.lined = false;
-        if (!bot.lined && d > 0.12 && bot.t < 6) {
-          // face the gate the whole time (a carried block stays in front of it) and strafe to the line-up point
-          turnTo(Math.atan2(g.n.x, g.n.z), 0, dt);
-          const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dx = ax - p.x, dz = az - p.z, sp = Math.min(1, Math.max(0.25, d / 0.8)) / d;
-          const fwd = (-dx * sy - dz * cy) * sp, rgt = (dx * cy - dz * sy) * sp;
-          player.botKeys = { f: Math.max(0, fwd), b: Math.max(0, -fwd), r: Math.max(0, rgt), l: Math.max(0, -rgt) };
-        } else {
-          bot.lined = true;
-          turnTo(Math.atan2(g.n.x, g.n.z), 0, dt); keys(1); // face into the wall (-n) and walk
-        }
-        if (bot.t > (s[2] || 8)) next(false, 'enter: no crossing');
-        break;
-      }
-      case 'slow': { // ['slow', yaw, keyFraction, cond, timeout, pitch]: creep forward until cond, then let go
-        turnTo(s[1] * Math.PI / 180, (s[5] || 0) * Math.PI / 180, dt); keys(s[2]);
-        if (api.test(s[3])) next(); else if (bot.t > (s[4] || 8)) next(false, 'slow timed out: ' + s[3]);
-        break;
-      }
-      case 'use': keys(0); api.use(); next(); break;
-      case 'jump': api.jump(); next(); break;
-      case 'until': keys(0); if (api.test(s[1])) next(); else if (bot.t > (s[2] || 10)) next(false, 'until timed out: ' + s[1]); break;
-      case 'aim': { keys(0); if (turnTo(s[1] * Math.PI / 180, (s[2] || 0) * Math.PI / 180, dt) || bot.t > 1.5) next(); break; }
-      default: next(false, 'unknown step');
+      case 'go': ok = go(s[1] + st.j[0], s[2] + st.j[1]) || S.done; break;
+      case 'near': ok = go(s[1], s[2], 1.75); break;
+      case 'wait': stop(); ok = t > s[1]; break;
+      case 'until': stop(); ok = !!s[1](); break;
+      case 'look': { stop(); const q = s[1] === 'weight' ? at(weight.p.x, weight.p.y, weight.p.z) : at(s[1], s[2], s[3]); ok = turn(...q); break; }
+      case 'shoot': { stop(); if (turn(...at(s[2] + st.j[0], s[3] + st.j[1] * (Math.abs(s[3]) > 4.9 && s[3] < 0 ? 0 : 1), s[4] + st.j[2] * (s[4] === 0 ? 0 : 1)))) { if (!fire(s[1])) return { ok: false, at: i, why: 'no gate at ' + s.slice(2), log }; ok = true; } break; }
+      case 'use': stop(); if (!use()) return { ok: false, at: i, why: 'nothing to use', log }; ok = true; break;
+      case 'hold': go(s[2], s[3]); ok = Math.hypot(s[2] - pl.p.x, s[3] - pl.p.z) < 0.4 && !!pl.ground; break;
+      case 'enter': { const g = gates[s[1]], d = g.dist(pl.p), l = g.local(pl.p); if (st.in || pl.p.distanceTo(st.last || pl.p) > 1.2) { ok = true; break; } st.last = pl.p.clone(); const y = Math.atan2(g.n.x, g.n.z); turn(y, 0, 6); if (Math.abs(l.x) > 0.25 && d < 1.0) go(g.c.x + g.n.x * 1.3, g.c.z + g.n.z * 1.3, 0.05, 1); else if (Math.abs(l.x) > 0.25) go(g.c.x + g.n.x * 1.3, g.c.z + g.n.z * 1.3, 0.05, 1); else { cmd.z = Math.abs(wrap(y - pl.yaw)) < 0.3 ? 1 : 0; cmd.x = 0; } break; }
+      case 'drop': { const a = Math.atan2(-(s[1] - pl.p.x), -(s[2] - pl.p.z)); if (pl.ground && pl.p.y > 3) { turn(a, -0.9); cmd.z = 0.7; cmd.x = 0; } else stop(); ok = t > 0.6 && !!pl.ground && pl.p.y < 3; if (pl.wet) return { ok: false, at: i, why: 'in the water', log }; break; }
+      case 'yaw': stop(); ok = turn(s[1], s[2] || 0); break;
     }
-  };
-  return bot;
+    simStep(dt); if (each) each(total); t += dt; total += dt;
+    if (ok) { stop(); log.push(s[0] + ' ' + t.toFixed(2)); i++; t = 0; } else if (t > (s[0] === 'until' ? 12 : 14)) { stop(); return { ok: false, at: i, why: 'timeout ' + s[0], p: pl.p.toArray().map((v) => +v.toFixed(2)), log }; }
+    if (total > max) return { ok: false, why: 'too long', at: i, log };
+  }
+  stop(); return { ok: true, time: +total.toFixed(1), log };
 }

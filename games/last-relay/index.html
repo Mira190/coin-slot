@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12161b">
+<title>Last Relay</title>
+<meta name="description" content="Last Relay: a short first-person shooter. Hold a rain-soaked yard against robot dogs, a shielded siege machine and a drone swarm until the uplink finishes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{--ink:#edf1f4;--dim:#a9b3bc;--hot:#ff6a45;--amber:#ffbe78;--teal:#8fd0c4;--line:rgba(237,241,244,.2);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#12161b;color:var(--ink);font:500 16px/1.45 Barlow,system-ui,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+b,h1,h2,.n{font-family:"Barlow Condensed",system-ui,sans-serif}
+.n{font-variant-numeric:tabular-nums}
+button,a.btn{font:600 19px/1 "Barlow Condensed",system-ui,sans-serif;color:var(--ink);background:rgba(16,20,25,.66);border:1px solid var(--line);border-radius:3px;min-height:48px;padding:0 20px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;transition:background .15s,color .15s,border-color .15s}
+button:hover,a.btn:hover{background:rgba(237,241,244,.14);border-color:rgba(237,241,244,.45)}
+button.go{background:var(--amber);border-color:var(--amber);color:#1b130a;font-size:22px;min-height:56px;padding:0 34px}
+button.go:hover{background:#ffd3a0}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+/* screens */
+.screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:calc(24px + var(--st)) calc(clamp(20px,6vw,96px) + var(--sr)) calc(24px + var(--sb)) calc(clamp(20px,6vw,96px) + var(--sl));opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s;overflow:auto;background:linear-gradient(90deg,rgba(9,12,15,.86),rgba(9,12,15,.5) 42%,rgba(9,12,15,0) 74%)}
+.screen>*{max-width:480px}
+[data-mode=load] #load,[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible}
+#pause,#end{background:linear-gradient(90deg,rgba(9,12,15,.92),rgba(9,12,15,.66) 60%,rgba(9,12,15,.4))}
+#load{background:#12161b;justify-content:flex-end;gap:12px}
+#load i{display:block;height:2px;background:linear-gradient(90deg,transparent,var(--amber),transparent);background-size:45% 100%;background-repeat:no-repeat;animation:sl 1.4s linear infinite}
+@keyframes sl{from{background-position:-80% 0}to{background-position:180% 0}}
+h1{font-weight:700;font-size:clamp(64px,11vw,136px);line-height:.84;margin:0;letter-spacing:-.015em}
+h2{font-weight:700;font-size:clamp(44px,7vw,76px);line-height:.92;margin:0}
+p{margin:0;color:#d3dae0;max-width:42ch}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#best{color:var(--dim)}
+.keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 26px;margin:0;font-size:15px}
+.keys div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid rgba(237,241,244,.12);padding-top:5px}
+.keys dt{color:var(--dim)}.keys dd{margin:0;font-weight:600;white-space:nowrap}
+#stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px 26px;margin:0}
+#stats dt{color:var(--dim);font-size:14px}#stats dd{margin:0;font:600 34px/1.05 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+label.s{display:flex;align-items:center;gap:14px;color:var(--dim)}input[type=range]{accent-color:var(--amber);width:200px;height:30px}
+body.touch .keys.pc,body:not(.touch) .keys.tc{display:none}
+/* HUD */
+#hud{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+[data-mode=play] #hud{opacity:1}[data-mode=play] #gl{cursor:none}
+#hud>*{position:absolute}
+.bar{height:3px;background:rgba(237,241,244,.22);position:relative}.bar::after{content:"";position:absolute;inset:0;background:currentColor;transform-origin:0 50%;transform:scaleX(var(--k,1))}
+#vital{left:calc(30px + var(--sl));bottom:calc(26px + var(--sb));width:176px}#vital .n{font-size:44px;line-height:1;font-weight:600}#vital.low{color:var(--hot)}
+#gunbox{right:calc(30px + var(--sr));bottom:calc(26px + var(--sb));width:150px;text-align:right}#gunbox .n{font-size:58px;line-height:.95;font-weight:600}#gunbox small{font-size:18px;color:var(--dim)}#gunbox.low{color:var(--hot)}#gunbox.rl{color:var(--dim)}
+#top{left:50%;top:calc(16px + var(--st));transform:translateX(-50%);width:min(440px,56vw);text-align:center}#compass{width:100%;height:auto;display:block}
+#obj{left:calc(30px + var(--sl));top:calc(22px + var(--st));width:200px;font-size:15px}#obj .bar{color:var(--teal);margin:4px 0 7px}#obj div:not(.bar){display:flex;justify-content:space-between;gap:10px}#obj .n{font-size:20px;line-height:1.15;font-weight:600}#relBox.low{color:var(--hot)}
+#st{right:calc(30px + var(--sr));top:calc(22px + var(--st));text-align:right;font-size:15px;color:var(--dim)}#st .n{display:block;font-size:22px;line-height:1.15;color:var(--ink);font-weight:600}
+#emp{right:calc(200px + var(--sr));bottom:calc(28px + var(--sb));width:58px;height:58px;border-radius:50%;padding:0;min-height:0;border:0;color:var(--dim);background:conic-gradient(#8fbcff calc(var(--k,0)*360deg),rgba(237,241,244,.16) 0);display:grid;place-items:center;font:600 15px "Barlow Condensed",sans-serif}
+#emp::before{content:"";position:absolute;inset:4px;border-radius:50%;background:rgba(14,18,23,.86)}#emp span{position:relative}#emp.ready{color:#d8e8ff;box-shadow:0 0 22px rgba(120,170,255,.55)}
+#cross{left:50%;top:50%;--g:10px}#cross i{position:absolute;background:#fff;box-shadow:0 0 2px #000}#cross i:nth-child(1){width:9px;height:2px;left:var(--g);top:-1px}#cross i:nth-child(2){width:9px;height:2px;right:var(--g);top:-1px}#cross i:nth-child(3){width:2px;height:9px;top:var(--g);left:-1px}#cross i:nth-child(4){width:2px;height:2px;left:-1px;top:-1px}
+#hit{left:50%;top:50%;opacity:0;width:0;height:0;color:#fff}#hit.kill{color:var(--hot)}#hit i{position:absolute;width:11px;height:2px;background:currentColor;left:-5.5px;top:-1px}#hit i:nth-child(1){transform:rotate(45deg) translateX(14px)}#hit i:nth-child(2){transform:rotate(135deg) translateX(14px)}#hit i:nth-child(3){transform:rotate(225deg) translateX(14px)}#hit i:nth-child(4){transform:rotate(315deg) translateX(14px)}
+#dirs{left:50%;top:50%}#dirs i{position:absolute;width:150px;height:150px;left:-75px;top:-75px;opacity:0;background:conic-gradient(from -24deg,transparent,var(--hot) 24deg,transparent 48deg);-webkit-mask:radial-gradient(closest-side,transparent 88%,#000 90%);mask:radial-gradient(closest-side,transparent 88%,#000 90%)}
+#hurt{inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 42%,rgba(120,10,4,.62))}
+#say{left:50%;top:24%;transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .35s;width:min(560px,88vw)}#say.on{opacity:1}#say b{display:block;font-size:clamp(34px,5vw,52px);line-height:1;font-weight:700}#say span{color:#dbe2e7}
+#stick,.tb{display:none}
+body.touch .tb,body.touch #stick.on{display:grid}
+.tb{pointer-events:auto;touch-action:none;place-items:center;border-radius:50%;padding:0;min-height:0;width:58px;height:58px;font-size:15px;background:rgba(16,20,25,.42)}
+#stick{width:112px;height:112px;margin:-56px 0 0 -56px;border-radius:50%;border:1px solid var(--line);place-items:center}#nub{width:48px;height:48px;border-radius:50%;background:rgba(237,241,244,.32)}
+body.touch #emp{pointer-events:auto;touch-action:none;right:calc(24px + var(--sr));bottom:calc(196px + var(--sb))}
+body.touch #tFire{width:84px;height:84px;right:calc(24px + var(--sr));bottom:calc(96px + var(--sb));background:rgba(255,106,69,.3);border-color:rgba(255,106,69,.7)}
+body.touch #tAim{right:calc(120px + var(--sr));bottom:calc(120px + var(--sb))}body.touch #tRl{right:calc(96px + var(--sr));bottom:calc(196px + var(--sb))}body.touch #tJump{right:calc(120px + var(--sr));bottom:calc(48px + var(--sb))}
+body.touch #gunbox{bottom:calc(18px + var(--sb));right:calc(24px + var(--sr));width:84px}body.touch #gunbox .n{font-size:40px}
+body.touch #tPause{top:calc(16px + var(--st));right:calc(16px + var(--sr));width:46px;height:46px}body.touch #st{right:calc(76px + var(--sr));top:calc(16px + var(--st))}
+@media (max-width:700px){#top{top:calc(76px + var(--st));width:78vw}#obj{left:calc(16px + var(--sl));top:calc(14px + var(--st));width:128px}#vital{left:calc(16px + var(--sl));width:120px}#gunbox{right:calc(16px + var(--sr))}
+.screen{background:linear-gradient(0deg,rgba(9,12,15,.94),rgba(9,12,15,.7) 60%,rgba(9,12,15,.3));justify-content:flex-end;gap:18px}#stats{gap:14px 18px}.keys{gap:5px 16px;font-size:14px}}
+@media (max-height:560px){.screen{gap:12px}h1{font-size:60px}h2{font-size:44px}button.go{min-height:48px}.screen>*{max-width:620px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+</head>
+<body data-mode="load">
+<canvas id="gl" aria-label="Last Relay game view"></canvas>
+<div id="hud" aria-hidden="true">
+  <div id="hurt"></div><div id="dirs"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hit"><i></i><i></i><i></i><i></i></div>
+  <div id="top"><canvas id="compass" width="880" height="84"></canvas></div>
+  <div id="obj"><div><span>Uplink</span><span class="n" id="up">0%</span></div><div class="bar" id="upBar"></div><div id="relBox"><span>Relay hull</span><span class="n" id="rel">100%</span></div></div>
+  <div id="st"><span class="n" id="wave">Stand by</span><span id="left"></span></div>
+  <div id="say"><b id="sayA"></b><span id="sayB"></span></div>
+  <div id="vital"><span class="n" id="hp">100</span><div class="bar" id="hpBar"></div></div>
+  <div id="gunbox"><span class="n" id="ammo">30</span><small> / 30</small><div class="bar" id="mag"></div></div>
+  <button id="emp" tabindex="-1"><span>Pulse</span></button>
+  <div id="stick"><div id="nub"></div></div>
+  <button class="tb" id="tFire" tabindex="-1">Fire</button><button class="tb" id="tAim" tabindex="-1">Aim</button><button class="tb" id="tRl" tabindex="-1">Load</button><button class="tb" id="tJump" tabindex="-1">Jump</button><button class="tb" id="tPause" tabindex="-1">II</button>
+</div>
+<main id="menu" class="screen" inert>
+  <h1>Last<br>Relay</h1>
+  <p>One yard, one mast, four waves. Keep the machines off the relay until the uplink is done.</p>
+  <div class="row"><button class="go" id="start">Hold the yard</button><button data-mute>Sound on</button><a class="btn" href="../../">All games</a></div>
+  <dl class="keys pc"><div><dt>Move</dt><dd>W A S D</dd></div><div><dt>Fire, aim</dt><dd>Left, right mouse</dd></div><div><dt>Sprint</dt><dd>Shift</dd></div><div><dt>Reload</dt><dd>R</dd></div><div><dt>Jump, crouch</dt><dd>Space, C</dd></div><div><dt>Pulse</dt><dd>E</dd></div></dl>
+  <dl class="keys tc"><div><dt>Left side</dt><dd>Move</dd></div><div><dt>Right side</dt><dd>Look</dd></div></dl>
+  <span id="best"></span>
+</main>
+<section id="pause" class="screen" inert aria-label="Paused">
+  <h2>Paused</h2>
+  <div class="row"><button class="go" id="resume">Resume</button><button id="restart">Restart</button><button data-mute>Sound on</button><button id="quit">Leave the yard</button></div>
+  <label class="s">Look speed <input id="sens" type="range" min="0.3" max="2.5" step="0.05"></label>
+</section>
+<section id="end" class="screen" inert aria-label="Result">
+  <h2 id="endT"></h2><p id="endP"></p><dl id="stats"></dl>
+  <div class="row"><button class="go" id="again">Go again</button><button id="toMenu">Main menu</button></div>
+</section>
+<div id="load" class="screen"><span id="loadT" role="status">Building the yard</span><i></i></div>
+<script src="../../arcade/page.js" data-game="last-relay" data-back="none"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -25,9 +25,12 @@
 
   // controls hints for page games whose card.js has no `controls` field (a def's own `controls` wins)
   const HINTS = {
+    'last-relay': 'WASD move · mouse aim · E pulse',
     'windrift': '↑↓←→ drive · Shift drift',
-    'cargo-deck': 'WASD move · mouse aim · click fire',
-    'pelican-pedal': 'WASD / arrows pedal & steer',
+    'cargo-deck': 'WASD move · 1 2 3 weapons · E crane',
+    'twin-gate': 'WASD move · left, right click gates · E lift',
+    'folded-steps': 'Tap a stone to walk · drag the crank',
+    'pelican-pedal': 'A D steer · Space flap · B bell',
     'cloudspire': '←→ lanes · ↑ jump · ↓ slide'
   };
   const PAL = ['#FF5D73', '#3DDCFF', '#FFD23F', '#5CF2A5', '#A58BFF', '#FF9F43'];
@@ -102,8 +105,7 @@
     L.defs = defs;
     const feats = defs.filter((d) => !d.c.cabinet), minis = defs.filter((d) => d.c.cabinet);
     $('#count').textContent = defs.length;
-    $('#stat-games').textContent = String(defs.length).padStart(2, '0');
-    $('#mini-count').textContent = minis.length + ' quick 2D games on the back row. Pick a machine.';
+    $('#mini-count').textContent = minis.length + ' quick games on the back row. Pick a machine.';
     if (feats[0]) $('#cta-play').href = 'games/' + feats[0].g.id + '/';
 
     feats.forEach((d, k) => buildCard(d, k));

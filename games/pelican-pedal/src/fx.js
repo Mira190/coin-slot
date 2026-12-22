@@ -1,96 +1,25 @@
-// Particles: sea spray and splashes, golden sparkles, sand dust, and loose feathers that
-// flutter down when the pelican bumps something.
-import { THREE, V3, clamp, canvas, scene, TAU, noReflect } from './core.js';
-
-function dotTex() {
-  const S = 64, c = canvas(S, S), g = c.getContext('2d'), gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, S, S); return new THREE.CanvasTexture(c);
-}
-
-class Pool {
-  constructor(n, additive) {
-    this.n = n; this.i = 0;
-    this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.c = new Float32Array(n * 3); this.life = new Float32Array(n); this.max = new Float32Array(n); this.size = new Float32Array(n); this.g = new Float32Array(n); this.drag = new Float32Array(n);
-    const geo = new THREE.BufferGeometry();
-    this.pa = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.ca = new THREE.BufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.sa = new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', this.pa); geo.setAttribute('pcol', this.ca); geo.setAttribute('size', this.sa);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: dotTex() }, uScale: { value: innerHeight / 2 } }, transparent: true, depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      vertexShader: 'attribute float size; attribute vec4 pcol; varying vec4 vC; uniform float uScale; void main(){ vC = pcol; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = size * uScale / max(-mv.z, 0.1); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform sampler2D map; varying vec4 vC; void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC.rgb, vC.a * t.a); }',
-    });
-    this.mat = mat; this.points = new THREE.Points(geo, mat); this.points.frustumCulled = false; scene.add(noReflect(this.points));
-  }
-  emit(p, v, col, size, life, g = 9.8, drag = 0.5) {
-    const i = this.i; this.i = (this.i + 1) % this.n;
-    this.p.set([p.x, p.y, p.z], i * 3); this.v.set([v.x, v.y, v.z], i * 3); this.c.set([col.r, col.g, col.b], i * 3);
-    this.life[i] = this.max[i] = life; this.size[i] = size; this.g[i] = g; this.drag[i] = drag;
-  }
-  update(dt) {
-    const P = this.pa.array, C = this.ca.array, S = this.sa.array;
-    for (let i = 0; i < this.n; i++) {
-      if (this.life[i] <= 0) { S[i] = 0; continue; }
-      this.life[i] -= dt; const k = i * 3, dr = Math.exp(-this.drag[i] * dt);
-      this.v[k + 1] -= this.g[i] * dt; for (let d = 0; d < 3; d++) { this.v[k + d] *= dr; this.p[k + d] += this.v[k + d] * dt; }
-      P[k] = this.p[k]; P[k + 1] = this.p[k + 1]; P[k + 2] = this.p[k + 2];
-      const a = clamp(this.life[i] / this.max[i], 0, 1);
-      C[i * 4] = this.c[k]; C[i * 4 + 1] = this.c[k + 1]; C[i * 4 + 2] = this.c[k + 2]; C[i * 4 + 3] = Math.min(1, a * 2) * 0.9;
-      S[i] = this.size[i] * (0.6 + 0.4 * a);
-    }
-    this.pa.needsUpdate = this.ca.needsUpdate = this.sa.needsUpdate = true;
-    this.mat.uniforms.uScale.value = innerHeight * 0.9;
-  }
-}
-
+// Water drops, mist and loose feathers. One point cloud and one instanced feather mesh.
+import { THREE, V } from './lib.js';
+import { Batch } from '../../../arcade/gfx/kit.js';
+const MAX = 900;
 export class FX {
-  constructor(cardMat) {
-    this.spray = new Pool(600, false); this.glow = new Pool(300, true);
-    // loose feathers
-    const n = 24; this.fe = [];
-    const g = new THREE.PlaneGeometry(0.03, 0.09).translate(0, 0.045, 0);
-    const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * 0.9, uv.getY(i));
-    this.feathers = new THREE.InstancedMesh(g, cardMat, n); this.feathers.frustumCulled = false; this.feathers.castShadow = true;
-    const white = new THREE.Color(0xf4efe8); for (let i = 0; i < n; i++) { this.feathers.setColorAt(i, white); this.fe.push({ p: new V3(), v: new V3(), r: new THREE.Euler(), w: new V3(), life: 0 }); }
-    scene.add(noReflect(this.feathers)); this.fi = 0; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.zero = new V3(0, 0, 0);
-    this.col = new THREE.Color();
+  constructor(scene, featherGeo, featherMat) {
+    const g = this.g = new THREE.BufferGeometry(); this.pos = new Float32Array(MAX * 3); this.dat = new Float32Array(MAX * 3); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('dat', new THREE.BufferAttribute(this.dat, 3));
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 900 } }, vertexShader: 'attribute vec3 dat; varying vec3 vd; uniform float px; void main(){ vd = dat; vec4 m = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(1.0, dat.x * px / -m.z); gl_Position = projectionMatrix * m; }',
+      fragmentShader: 'varying vec3 vd; void main(){ vec2 p = gl_PointCoord - 0.5; float r = length(p) * 2.0; if (r > 1.0) discard; float a = vd.z > 0.5 ? pow(1.0 - r, 1.6) : (0.35 + 0.65 * smoothstep(0.75, 0.2, length(p - vec2(-0.12, -0.14)) * 2.6)) * smoothstep(1.0, 0.75, r); vec3 c = vd.z > 0.5 ? vec3(0.95, 0.98, 1.0) : mix(vec3(0.5, 0.62, 0.68), vec3(1.5), smoothstep(0.35, 0.0, length(p - vec2(-0.14, -0.16)))); gl_FragColor = vec4(c, a * vd.y); }' });
+    this.pts = new THREE.Points(g, this.mat); this.pts.frustumCulled = false; scene.add(this.pts); this.l = [];
+    this.fb = new Batch(featherGeo, featherMat, 60, { color: false }); scene.add(this.fb); this.f = []; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler();
   }
-  splash(p, n = 30, scale = 1) {
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, s = (0.5 + Math.random() * 2.5) * scale;
-      this.spray.emit(p, new V3(Math.cos(a) * s, (2 + Math.random() * 4) * scale, Math.sin(a) * s), this.col.setRGB(0.85, 0.93, 1), 0.07 + Math.random() * 0.1, 0.7 + Math.random() * 0.6, 9.8, 0.8);
-    }
-  }
-  trail(p, v) { this.spray.emit(p, v, this.col.setRGB(0.8, 0.9, 1), 0.04, 0.5, 6, 1.5); }
-  sparkle(p, n = 20) {
-    for (let i = 0; i < n; i++) {
-      const d = new V3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(0.5 + Math.random() * 1.5);
-      this.glow.emit(p, d, this.col.setRGB(1, 0.8 + Math.random() * 0.2, 0.35), 0.05 + Math.random() * 0.06, 0.6 + Math.random() * 0.8, -0.3, 1.2);
-    }
-  }
-  dust(p, v, sand) {
-    this.spray.emit(p, new V3(v.x * 0.2 + (Math.random() - 0.5), 0.4 + Math.random() * 0.6, v.z * 0.2 + (Math.random() - 0.5)), sand ? this.col.setRGB(0.85, 0.75, 0.55) : this.col.setRGB(0.6, 0.58, 0.55), 0.12 + Math.random() * 0.12, 0.8, 1.5, 2.5);
-  }
-  puff(p, n = 8) {
-    for (let k = 0; k < n; k++) {
-      const f = this.fe[this.fi]; this.fi = (this.fi + 1) % this.fe.length;
-      f.p.copy(p).add(new V3((Math.random() - 0.5) * 0.3, Math.random() * 0.3, (Math.random() - 0.5) * 0.3));
-      f.v.set((Math.random() - 0.5) * 2.5, 1 + Math.random() * 2, (Math.random() - 0.5) * 2.5); f.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      f.w.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8); f.life = 3 + Math.random() * 2;
-    }
-  }
-  update(dt, t) {
-    this.spray.update(dt); this.glow.update(dt);
-    for (let i = 0; i < this.fe.length; i++) {
-      const f = this.fe[i];
-      if (f.life <= 0) { this.m.makeScale(0, 0, 0); this.feathers.setMatrixAt(i, this.m); continue; }
-      f.life -= dt; f.v.y = Math.max(f.v.y - 3 * dt, -0.45 + Math.sin(t * 6 + i) * 0.2); f.v.x *= Math.exp(-dt); f.v.z *= Math.exp(-dt);
-      f.p.addScaledVector(f.v, dt); f.r.x += f.w.x * dt * 0.3; f.r.y += f.w.y * dt; f.r.z = Math.sin(t * 5 + i) * 0.8;
-      const s = Math.min(1, f.life); this.m.compose(f.p, this.q.setFromEuler(f.r), new V3(s, s, s)); this.feathers.setMatrixAt(i, this.m);
-    }
-    this.feathers.instanceMatrix.needsUpdate = true;
+  drop(x, y, z, vx, vy, vz, size, life, mist = 0, floor = -9) { if (this.l.length >= MAX) this.l.shift(); this.l.push({ x, y, z, vx, vy, vz, size, life, t: life, mist, floor }); }
+  splash(x, y, z, k = 1, vx = 0, vz = 0) { const r = Math.random; for (let i = 0; i < 16 * k; i++) { const a = r() * 7, s = 0.4 + r() * 1.3; this.drop(x, y, z, vx + Math.cos(a) * s, 1.4 + r() * 2.4 * Math.sqrt(k), vz + Math.sin(a) * s, 0.012 + r() * 0.022, 0.5 + r() * 0.5); } for (let i = 0; i < 4 * k; i++) this.drop(x, y + 0.1, z, vx + (r() - 0.5), 0.5 + r(), vz + (r() - 0.5), 0.25 + r() * 0.3, 0.6 + r() * 0.4, 1); }
+  // a swell bursting through the boards and over the rail; n = inward direction
+  burst(x, z, nx, nz) { const r = Math.random; for (let i = 0; i < 260; i++) { const w = (r() - 0.5) * 3.2, s = 1 + r() * 3.4; this.drop(x - nz * w, -0.3 + r() * 0.8, z + nx * w, nx * s + (r() - 0.5), 3.2 + r() * 4.4, nz * s + (r() - 0.5), 0.014 + r() * r() * 0.05, 0.8 + r() * 0.9, 0, 0.01); } for (let i = 0; i < 70; i++) { const w = (r() - 0.5) * 3, s = 0.5 + r() * 2.4; this.drop(x - nz * w, 0.1 + r() * 1.4, z + nx * w, nx * s, 1 + r() * 2.8, nz * s, 0.45 + r() * 0.75, 0.8 + r() * 0.8, 1); } }
+  feathers(p, n = 12) { const r = Math.random; for (let i = 0; i < n; i++) { if (this.f.length >= 60) this.f.shift(); this.f.push({ x: p.x + (r() - 0.5) * 0.4, y: p.y + r() * 0.4, z: p.z + (r() - 0.5) * 0.4, vx: (r() - 0.5) * 3, vy: 1 + r() * 2, vz: (r() - 0.5) * 3, a: r() * 6, b: r() * 6, s: 0.05 + r() * 0.06, t: 3.5 + r() * 2, ph: r() * 6 }); } }
+  update(dt, h) {
+    this.mat.uniforms.px.value = h * 1.3; let n = 0;
+    for (let i = this.l.length - 1; i >= 0; i--) { const p = this.l[i]; p.t -= dt; if (p.t <= 0) { this.l.splice(i, 1); continue; } p.vy -= (p.mist ? 2.2 : 9.8) * dt; if (p.mist) { const k = Math.exp(-dt * 1.5); p.vx *= k; p.vz *= k; } p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < p.floor) { p.y = p.floor; p.vy *= -0.15; p.vx *= 0.4; p.vz *= 0.4; } const a = p.t / p.life; this.pos[n * 3] = p.x; this.pos[n * 3 + 1] = p.y; this.pos[n * 3 + 2] = p.z; this.dat[n * 3] = p.mist ? p.size * (1.6 - a * 0.7) : p.size; this.dat[n * 3 + 1] = p.mist ? 0.2 * Math.min(1, a * 1.6) : Math.min(1, a * 3) * 0.8; this.dat[n * 3 + 2] = p.mist; n++; }
+    this.g.setDrawRange(0, n); this.g.attributes.position.needsUpdate = this.g.attributes.dat.needsUpdate = true;
+    this.fb.begin(); for (let i = this.f.length - 1; i >= 0; i--) { const f = this.f[i]; f.t -= dt; if (f.t <= 0) { this.f.splice(i, 1); continue; } const k = Math.exp(-dt * 2.4); f.vx = f.vx * k + Math.sin(f.ph + f.t * 4) * dt * 2; f.vz *= k; f.vy = f.vy * k - 1.5 * dt; f.y = Math.max(0.012, f.y + f.vy * dt); const on = f.y > 0.02; f.x += f.vx * dt; f.z += f.vz * dt; if (on) { f.a += dt * 2; f.b += dt * 3; } else { f.a += (Math.PI / 2 - f.a) * dt * 6; f.vx = 0; } this.fb.add(this.m.compose(_p.set(f.x, f.y, f.z), this.q.setFromEuler(this.e.set(f.a, f.b, 0)), _s.setScalar(f.s * Math.min(1, f.t)))); } this.fb.end();
   }
 }
+const _p = V(), _s = V();

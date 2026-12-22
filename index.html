@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07081a">
 <title>Coin Slot Arcade</title>
-<meta name="description" content="A free browser arcade: 3D racers, shooters and runners, plus a back row of classic 2D cabinets. No downloads, no sign-up.">
+<meta name="description" content="A free browser arcade: 3D racers, shooters and runners, plus a back row of quick cabinet games. No downloads, no sign-up.">
 <script>
 // decide the entrance before first paint: full on the first visit this session, short after, none for reduced motion
 (function () {
@@ -51,18 +51,12 @@
     <div class="hall-fallback" aria-hidden="true"><span>COIN</span><span>SLOT</span></div>
     <div class="hero-shade" aria-hidden="true"></div>
     <div class="hero-copy">
-      <p class="eyebrow rv" style="--d:0">Browser arcade · open all night</p>
       <h1 id="hero-title" class="hero-title">Coin Slot</h1>
-      <p class="lede rv" style="--d:1"><strong>Original games, rebuilt in 3D for the browser.</strong> Drift a kart, hold a freighter, run the causeways, pedal the coast. No downloads, no sign-up, high scores stay on this device.</p>
+      <p class="lede rv" style="--d:1"><strong>Small games with a lot in them.</strong> One yard, one road, one deck at a time. They open in the browser, and high scores stay on this device.</p>
       <div class="cta rv" style="--d:2">
         <a class="btn-neon" id="cta-play" href="#stage">Play now</a>
         <a class="btn-ghost" href="#back-row">The back row ↓</a>
       </div>
-      <dl class="stats rv" style="--d:3">
-        <div><dt>Cabinets</dt><dd id="stat-games">…</dd></div>
-        <div><dt>Credits</dt><dd>FREE</dd></div>
-        <div><dt>Sign-up</dt><dd>NONE</dd></div>
-      </dl>
     </div>
     <div class="scroll-cue" aria-hidden="true"><span></span>Scroll to walk in</div>
   </div>
@@ -80,7 +74,7 @@
     <div class="sec-head rv-io">
       <p class="kicker">The back row</p>
       <h2 id="back-row-title">Mini cabinets</h2>
-      <p class="sec-note" id="mini-count">Quick 2D games. Pick a machine.</p>
+      <p class="sec-note" id="mini-count">Quick games. Pick a machine.</p>
     </div>
     <div class="row-wrap">
       <canvas class="row-gl" id="row-gl" aria-hidden="true"></canvas>
@@ -88,11 +82,6 @@
     </div>
   </section>
 
-  <section class="crew" aria-label="How it was made">
-    <div><h3>3D games</h3><p>Each is its own three.js project in <code>games/&lt;id&gt;/</code>, built to <code>docs/flagship-standard.md</code>.</p></div>
-    <div><h3>Cabinets</h3><p>Hand-coded canvas games on one shared cabinet: game loop, keyboard, swipe and touch-pad input, sound, high scores.</p></div>
-    <div><h3>Add a game</h3><p>Drop it in <code>games/&lt;id&gt;/</code> and add one line to <code>arcade/registry.js</code>.</p></div>
-  </section>
   <footer class="foot">All games are original works made for Coin Slot. High scores are stored in this browser only.</footer>
 </main>
 

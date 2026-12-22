@@ -571,14 +571,14 @@
       function reset() {
         track = makeTrack();
         pos = 0; x = 0; vx = 0; speed = 0; T = 0; dist = 0; bonus = 0; nitro = 0.5; boosting = false;
-        cars = []; spawnT = 1.2; hunterT = 4.5;
+        cars = []; spawnT = 1.2; hunterT = 10;
         crashed = false; crashT = 0; crashDir = 1; ended = false; roll = 0; shake = 0; flash = 0;
         parts = []; floats = []; bgOff = 0; sunOff = 0; idleT = 0; impL = 0; impR = 0;
         lastScore = -1; lastUpd = -1; lastRT = host.time; offroad = false; boostAmt = 0; nmStreak = 0; nmT = 0;
         // a few cars already on the road
         const lanes = [-2 / 3, 2 / 3, 0, -2 / 3, 2 / 3];
         for (let i = 0; i < 5; i++) {
-          const c = makeCar(PZ + 9000 + i * 5200 + rand(0, 1500), lanes[i], false);
+          const c = makeCar(PZ + 12000 + i * 6400 + rand(0, 1500), lanes[i], false);
           cars.push(c);
         }
         host.score(0);
@@ -665,9 +665,9 @@
         // spawning
         if (!crashed && speed > 2500) {
           spawnT -= h;
-          if (spawnT <= 0) { spawn(false); spawnT = Math.max(0.42, 1.5 - T * 0.009) * rand(0.7, 1.3); }
+          if (spawnT <= 0) { spawn(false); spawnT = Math.max(0.42, 2.2 - T * 0.018) * rand(0.7, 1.3); }
           hunterT -= h;
-          if (hunterT <= 0) { hunterT = spawn(true) ? Math.max(2.4, 4.2 - T * 0.015) : 0.4; }
+          if (hunterT <= 0) { hunterT = spawn(true) ? Math.max(2.4, 5.4 - T * 0.03) : 0.4; }
         }
 
         // traffic
@@ -1195,10 +1195,24 @@
         }
       }
 
+      // snapshot for the 3D view; distances in world units, lateral positions in half road widths
+      function state() {
+        const now = host.time, rdt = clamp(now - lastRT, 0, 0.05); lastRT = now;
+        if (crashed || now - lastUpd < 0.12) fx(rdt);
+        const pz = pos + PZ;
+        return {
+          track, SEG, pz, x, vx, speed, roll, boost: boostAmt, boosting, crashed, crashT, crashDir, shake, flash, offroad, brake: host.held('down') && !crashed,
+          cars: cars.map((c) => ({ ref: c, z: c.z - pz, x: c.x, type: c.type, color: c.color, brake: c.braking, blink: c.blinkT > 0 ? Math.sign((c.pending || 0) - c.x) : 0, hit: c.hit })),
+          floats,
+          hud: [{ k: 'Speed', v: Math.round(speed * KMH) + ' km/h' }, { k: 'Nitro', bar: nitro, tone: boosting ? 'hot' : nitro >= 0.22 ? 'ok' : '' }]
+        };
+      }
+
       return {
         reset,
         update,
         render,
+        state,
         onAction(a) {
           if (a === 'action' || a === 'up') tryBoost();
           else if (a === 'left') impL = 0.12;

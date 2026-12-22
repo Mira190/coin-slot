@@ -1,12 +1,12 @@
-// Folded Steps: generative ambient music and tuned sound effects, all synthesised with WebAudio.
-// Everything is in the chapter's pentatonic key, so footsteps, cranks and reveals always harmonise with
-// the bed: a slow pad that drifts between chords, plus Eno-style bell loops of unequal lengths.
+// Sound, all synthesised: a quiet bed (a slow pad and four bell loops of unequal length) and the noises of
+// the model itself. Everything tuned sits in the level's pentatonic key.
 const KEYS = [
   { root: 261.63, scale: [0, 2, 4, 7, 9] }, // C major pentatonic
   { root: 220.0, scale: [0, 3, 5, 7, 10] }, // A minor pentatonic
   { root: 174.61, scale: [0, 2, 4, 7, 9] }, // F major pentatonic
   { root: 196.0, scale: [0, 2, 5, 7, 9] }, // G suspended pentatonic
 ];
+const clampDeg = (d) => Math.max(0, Math.min(12, d));
 const LOOPS = [6.1, 7.9, 10.3, 13.7]; // seconds; unequal so the pattern never repeats exactly
 
 export class Audio {
@@ -62,7 +62,7 @@ export class Audio {
     this.musicOn = true;
   }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05); }
-  setChapter(ch) { this.key = KEYS[ch % KEYS.length]; this.nextChord = 0; }
+  setLevel(i) { this.key = KEYS[i % KEYS.length]; this.nextChord = 0; }
   // frequency of pentatonic degree i (0 = root; wraps into higher octaves)
   f(i) { const s = this.key.scale, n = s.length; const o = Math.floor(i / n), d = ((i % n) + n) % n; return this.key.root * Math.pow(2, o + s[d] / 12); }
   now() { return this.ctx ? this.ctx.currentTime : 0; }
@@ -147,15 +147,15 @@ export class Audio {
     this.chordRoot = d;
   }
   // ---------- effects ----------
-  step(height, pan = 0, kind = 'stone') {
+  step(height, pan = 0) {
     if (!this.ctx) return;
-    const t = this.now();
-    this.stepN++;
-    const deg = Math.max(0, Math.min(12, Math.round(height) + 5 + (this.stepN % 2)));
-    this.bell(this.f(deg), t, { vol: 0.07, dur: 0.5, ratio: 4.01, index: 0.6, pan, verb: 0.35 });
-    this.noise(t, { f: kind === 'wall' ? 3200 : 1500, q: 2, vol: 0.02, dur: 0.05, pan });
+    const t = this.now(); this.stepN++;
+    this.noise(t, { f: 1250 + (this.stepN % 2) * 260, q: 1.6, vol: 0.05, dur: 0.045, pan, verb: 0.25 });
+    this.tone(150 + (this.stepN % 2) * 14, t, { vol: 0.045, dur: 0.06, to: 90, pan, verb: 0.15 });
+    if (this.stepN % 3 === 0) this.bell(this.f(clampDeg(Math.round(height) + 6)), t, { vol: 0.028, dur: 0.7, ratio: 4.01, index: 0.5, pan, verb: 0.5 });
   }
-  tick(i, pan = 0) { if (!this.ctx) return; const t = this.now(); this.noise(t, { f: 2600 + (i % 5) * 300, q: 6, vol: 0.05, dur: 0.04, pan }); this.tone(this.f(8 + (i % 5)), t, { vol: 0.02, dur: 0.12, pan }); }
+  // a brass pawl dropping into the next notch
+  tick(i, pan = 0) { if (!this.ctx) return; const t = this.now(); this.noise(t, { f: 3900 + (i % 3) * 350, q: 7, vol: 0.075, dur: 0.022, pan, verb: 0.12 }); this.tone(1900 + (i % 3) * 120, t, { vol: 0.012, dur: 0.05, pan }); }
   snap(pan = 0) {
     if (!this.ctx) return;
     const t = this.now(), d = this.chordRoot ?? 0;
@@ -191,7 +191,7 @@ export class Audio {
     this.tone(55, t, { vol: 0.2, dur: 2.6, att: 0.8, verb: 0.5 });
     [0, 2, 4, 5, 7, 9].forEach((k, i) => this.bell(this.f(d + k + 3), t + 0.35 + i * 0.13, { vol: 0.08, dur: 3, echo: 0.4, pan: (i / 5) * 1.2 - 0.6 }));
   }
-  glimmer(pan = 0) { if (!this.ctx) return; const t = this.now(); [10, 12, 14, 17].forEach((k, i) => this.bell(this.f(k), t + i * 0.06, { vol: 0.06, dur: 1.6, ratio: 5.01, index: 0.8, pan, echo: 0.5 })); }
+  token(pan = 0) { if (!this.ctx) return; const t = this.now(); [10, 12, 14, 17].forEach((k, i) => this.bell(this.f(k), t + i * 0.06, { vol: 0.06, dur: 1.6, ratio: 5.01, index: 0.8, pan, echo: 0.5 })); }
   win() {
     if (!this.ctx) return;
     const t = this.now();
@@ -199,21 +199,6 @@ export class Audio {
     [5, 7, 9, 10, 12, 14, 15].forEach((k, i) => this.bell(this.f(k), t + 0.25 + i * 0.09, { vol: 0.06, dur: 2.6, echo: 0.5, pan: (i / 6) * 1.4 - 0.7 }));
     this.noise(t, { f: 6000, q: 0.5, vol: 0.03, dur: 2.2, att: 0.4, verb: 1 });
   }
-  cry(pan = 0) {
-    if (!this.ctx) return;
-    const t = this.now();
-    this.noise(t, { f: 2200, q: 1, vol: 0.06, dur: 0.22, pan });
-    this.tone(this.f(9), t, { vol: 0.05, dur: 0.18, to: this.f(6), type: 'triangle', pan });
-    this.tone(this.f(9), t + 0.2, { vol: 0.04, dur: 0.16, to: this.f(7), type: 'triangle', pan });
-  }
-  stone(follow, pan = 0) {
-    if (!this.ctx) return;
-    const t = this.now();
-    this.tone(follow ? 196 : 147, t, { vol: 0.12, dur: 0.18, pan });
-    this.noise(t, { f: 700, q: 3, vol: 0.05, dur: 0.06, pan });
-    this.bell(this.f(follow ? 7 : 2), t + 0.05, { vol: 0.07, dur: 1.4, ratio: 1.5, index: 1.2, pan });
-  }
   ui() { if (!this.ctx) return; this.tone(this.f(9), this.now(), { vol: 0.03, dur: 0.08, verb: 0.1 }); }
-  gong() { if (!this.ctx) return; const t = this.now(); this.bell(this.f(0) / 2, t, { vol: 0.12, dur: 5, ratio: 1.41, index: 3, verb: 0.9 }); }
   no(pan = 0) { if (!this.ctx) return; this.tone(this.f(1), this.now(), { vol: 0.05, dur: 0.15, to: this.f(0), type: 'triangle', pan }); }
 }

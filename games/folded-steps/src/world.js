@@ -1,402 +1,103 @@
-// Folded Steps: turns a compiled level into three.js nodes. One node per logic group (rigid body), all under
-// a root node that carries the whole-level rotation. Matrices are driven from continuous "view values", so a
-// crank being dragged, a snap overshooting or a lift rising all go through the same code path as the logic.
-import * as THREE from 'three';
+// One level as an object on the table: plinth, ground, stones, ornaments, brass works, and the poses that
+// tie them to the rules in logic.js.
+import { THREE } from '../../../arcade/gfx/kit.js';
 import * as F from './logic.js';
-import * as D from './deco.js';
-import { E } from './tween.js';
+import { Masonry, shape } from './masonry.js';
+import { Field } from './gi.js';
+import { seam } from './mats.js';
+import { Bucket, foliage, stair, column, arch, box, place, B } from './parts.js';
+import { SETS } from './sets.js';
 
-const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-const UPV = new THREE.Vector3(0, 1, 0);
-const FACES = Object.entries(F.FACE);
-const lighten = (c, k) => c.clone().lerp(new THREE.Color('#ffffff'), k);
-const TM = new THREE.Matrix4(), TM2 = new THREE.Matrix4(), TM3 = new THREE.Matrix4(), TM4 = new THREE.Matrix4();
-
-function ownMatrix(G, vm, vl, out) {
-  const g = G.src;
-  out.identity();
-  if (G.kind === 'rotor') {
-    const p = V(g.pivot), a = g.axis === 'x' ? new THREE.Vector3(1, 0, 0) : g.axis === 'y' ? UPV : new THREE.Vector3(0, 0, 1);
-    out.makeTranslation(p.x, p.y, p.z).multiply(new THREE.Matrix4().makeRotationAxis(a, (vm[G.mi] * Math.PI) / 2)).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
-  } else if (G.kind === 'slider') {
-    const d = V(g.dir).multiplyScalar(vm[G.mi]);
-    out.makeTranslation(d.x, d.y, d.z);
-  } else if (G.kind === 'lift') {
-    // lifts sit at their final pose; the blocks themselves animate the travel (staggered)
-    const p = (g.poses || [])[1] || {};
-    const pv = V(p.pivot || [0, 0, 0]), off = V(p.off || [0, 0, 0]);
-    const axis = p.axis === 'x' ? new THREE.Vector3(1, 0, 0) : p.axis === 'z' ? new THREE.Vector3(0, 0, 1) : UPV;
-    out.makeTranslation(pv.x + off.x, pv.y + off.y, pv.z + off.z).multiply(new THREE.Matrix4().makeRotationAxis(axis, ((p.q || 0) * Math.PI) / 2)).multiply(new THREE.Matrix4().makeTranslation(-pv.x, -pv.y, -pv.z));
-  }
-  return out;
-}
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+export const SUN = V3(-0.43, 0.62, 0.62).normalize(), SUNC = new THREE.Color(1, 0.83, 0.62).multiplyScalar(4.7);
 
 export class World {
-  constructor(scene, P) { this.scene = scene; this.P = P; }
-  build(L) {
-    this.L = L;
-    const P = this.P, def = L.def;
-    this.root = new THREE.Group();
-    this.root.matrixAutoUpdate = false;
-    this.scene.add(this.root);
-    this.nodes = [];
-    this.solids = []; // raycast targets
-    this.items = []; // animated props
-    this.plates = [];
-    this.lamps = [];
-    this.handles = [];
-    this.liftBlocks = L.lifts.map(() => []);
-    this.vm = L.mechs.map((G) => G.start);
-    this.vl = L.lifts.map(() => 0);
-    this.stoneMat = D.stoneMat();
-    const C = (h) => new THREE.Color(h);
-    const pal = { stone: C(P.stone), col: C(P.col), acc: C(P.acc), mech: C(P.mech), wall: C(P.wall) };
-    const walkFace = new Map(); // "g:x,y,z:F" -> tile id
-    L.tiles.forEach((t) => { if (t.kind === 'face') walkFace.set(t.g + ':' + t.cell.join(',') + ':' + t.face, t); });
-    for (const G of L.groups) {
-      const node = new THREE.Group();
-      node.matrixAutoUpdate = false;
-      node.userData.g = G.i;
-      this.root.add(node);
-      this.nodes.push(node);
-      const g = G.src;
-      const own = new Set([...(g.blocks || []), ...(g.stairs || [])].map((b) => b.slice(0, 3).join(',')));
-      // only a full cube hides the face next to it (domes, turrets, archways and stairs leave it open to the eye)
-      const full = new Set((g.blocks || []).filter((b) => !/[dtrq]/.test(b[3] || '')).map((b) => b.slice(0, 3).join(',')));
-      const stairCells = new Set((g.stairs || []).map((s) => s.slice(0, 3).join(',')));
-      const isLift = G.kind === 'lift';
-      const mechCol = (G.kind === 'rotor' || G.kind === 'slider') && !g.plain;
-      const blocks = g.blocks || [];
-      const geoOf = (list, cull) => {
-        const pos = [], nor = [], col = [], af = [];
-        for (const b of list) {
-          const cell = b.slice(0, 3), fl = b[3] || '';
-          if (fl.includes('d') || fl.includes('t') || fl.includes('r') || fl.includes('q')) continue;
-          let base = fl.includes('a') ? pal.acc : fl.includes('b') || fl.includes('n') ? pal.col : pal.stone;
-          if (mechCol && !fl.includes('a')) base = fl.includes('b') ? pal.mech.clone().lerp(pal.col, 0.45) : pal.mech;
-          for (const [F0, n] of FACES) {
-            const nb = [cell[0] + n[0], cell[1] + n[1], cell[2] + n[2]].join(',');
-            if (cull && full.has(nb)) continue;
-            const t = walkFace.get(G.i + ':' + cell.join(',') + ':' + F0);
-            let c = base, kind = 0;
-            if (t && t.grav) { c = pal.wall; kind = 3; }
-            else if (n[1] === 1) { c = t ? lighten(base, 0.07) : base.clone().multiplyScalar(0.96); kind = t ? 1 : 0; }
-            else if (n[1] === 0) kind = full.has([cell[0], cell[1] + 1, cell[2]].join(',')) ? 4 : 2;
-            if (stairCells.has(nb)) { c = c.clone().multiplyScalar(0.84); kind = 0; } // the wall a flight stands against sits in its shade, so the steps read
-            quad(pos, nor, col, af, cell, n, c, kind);
-          }
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-        geo.setAttribute('aF', new THREE.Float32BufferAttribute(af, 3));
-        return geo;
-      };
-      const addSolid = (mesh) => { mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.g = G.i; this.solids.push(mesh); return mesh; };
-      if (isLift) {
-        // one mesh per block so the reveal can cascade
-        for (const b of blocks) {
-          const fl = b[3] || '';
-          const m = fl.includes('d') || fl.includes('t') ? null : addSolid(new THREE.Mesh(geoOf([b], false), this.stoneMat));
-          const holder = new THREE.Group();
-          holder.userData.cell = b.slice(0, 3);
-          if (m) holder.add(m);
-          this.decoCell(holder, b, P, G);
-          node.add(holder);
-          this.liftBlocks[G.li].push(holder);
-        }
-      } else {
-        const geo = geoOf(blocks, true);
-        if (geo.attributes.position.count) node.add(addSolid(new THREE.Mesh(geo, this.stoneMat)));
-        for (const b of blocks) this.decoCell(node, b, P, G);
-        this.windows(node, G, own, blocks, P);
+  constructor(def, L, mats, pool, scene) {
+    this.def = def; this.L = L; this.pool = pool; this.root = new THREE.Group(); scene.add(this.root);
+    this.house = new THREE.Group(); this.root.add(this.house);               // what a whole-model turn carries
+    this.gy = def.g; this.top = def.g + 0.5; this.v = L.mechs.map((m) => m.start); this.lift = L.lifts.map(() => 0); this.gears = []; this.anims = [];
+    this.objs = L.groups.map(() => { const o = new THREE.Group(); this.house.add(o); return o; });
+    const set = SETS[def.id], base = new Bucket(), buckets = L.groups.map(() => new Bucket()), leaves = L.groups.map(() => []), baseLeaves = [], frame = L.groups.map((g) => (g.kind === 'static' ? null : new Bucket())); this.dyn = [];
+    const th = set.tint || {}; for (const k of ['body', 'body2']) { mats[k].color.set(th[k] || 0xffffff); mats[k + 'O'].color.copy(mats[k].color); } this.rect = set.rect; this.pools = set.pools || []; this.table = this.top - 1.15;
+    const gi = L.groups.findIndex((g) => g.kind === 'static');
+    // stones, columns, arches, stairs
+    L.groups.forEach((G, i) => {
+      const into = frame[i] || buckets[i], cells = G.src.blocks, seen = new Set(cells.map((c) => c.slice(0, 3).join()));
+      for (const c of cells) {
+        const [x, y, z, f] = c, s = shape(f); if (y <= this.gy) continue;
+        if (s === 'c') { if (cells.some((q) => q[0] === x && q[2] === z && q[1] === y - 1 && shape(q[3]) === 'c')) continue; let t = y; while (cells.some((q) => q[0] === x && q[2] === z && q[1] === t + 1 && shape(q[3]) === 'c')) t++; column(into, x, z, y - 0.5, t + 0.5); }
+        else if (s) { let n = 0; while (y - 1 - n > this.gy && !seen.has([x, y - 1 - n, z].join())) n++; arch(into, x, y, z, s, 'bodyO', n); }
+        if (y === this.gy + 1 && G.kind === 'static' && (set.pools || []).some((p) => x > p[0] && x < p[1] && z > p[2] && z < p[3])) B(buckets[i], 'bodyO', 0.98, 0.5, 0.98, x, this.top - 0.25, z, 0);
       }
-      // stairs
-      for (const s of g.stairs || []) {
-        const t = L.tiles[L.key.get(g.id + ':' + s.slice(0, 3).join(','))];
-        const m = addSolid(new THREE.Mesh(stairGeo(s, mechCol ? pal.mech : pal.stone), this.stoneMat));
-        m.userData.tile = t.id;
-        if (isLift) { const h = new THREE.Group(); h.userData.cell = s.slice(0, 3); h.add(m); node.add(h); this.liftBlocks[G.li].push(h); }
-        else node.add(m);
-      }
-      for (const d of g.deco || []) this.decoItem(isLift ? this.liftBlocks[G.li].find((h) => h.userData.cell.join(',') === d.slice(1, 4).join(',')) || node : node, d, P);
-    }
-    // plates, the goal, the glimmer ride on their tiles
-    L.plates.forEach((pl, i) => {
-      const o = D.plate(P);
-      this.attach(o, pl.tile);
-      o.userData.i = i;
-      this.plates.push(o);
+      for (const s of G.src.stairs || []) stair(into, ...s);
     });
-    this.goal = D.goalGate(P);
-    this.attach(this.goal, L.goal);
-    if (L.glim >= 0) { this.glim = D.glimmer(P); this.attach(this.glim, L.glim, 0); }
-    // handles
-    L.mechs.forEach((G, i) => {
-      const g = G.src;
-      let h;
-      if (G.kind === 'slider') h = D.sliderKnob(P, g.dir);
-      else {
-        h = D.crank(P, G.kind === 'world' ? 0.62 : g.axis === 'y' ? 0.66 : 0.4);
-        if (g.axis === 'x') h.rotation.z = Math.PI / 2;
-        if (g.axis === 'z') h.rotation.x = Math.PI / 2;
-      }
-      const at = g.handle || g.pivot || [0, 0, 0];
-      h.position.set(at[0], at[1], at[2]);
-      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
-      hit.userData.mech = i;
-      h.add(hit);
-      h.userData = { mech: i, hit, base: h.quaternion.clone() };
-      if (G.kind === 'world') {
-        // a spindle down to the tower top so the wheel does not float
-        const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 8), D.mat(P.handle));
-        sp.position.y = -0.6; h.add(sp);
-        this.root.add(h);
-      } else this.nodes[G.i].add(h);
-      this.handles.push(h);
-    });
-    this.sync();
-    return this;
+    this.ctx = { base, b: buckets, a: buckets[gi], leaves, al: leaves[gi], bl: baseLeaves, world: this, top: this.top, mats };
+    set.build(this.ctx);
+    // plinth
+    const [x0, x1, z0, z1] = this.rect, w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, T = this.top; this.center = V3(cx, T, cz);
+    B(base, 'walnut', w + 1.1, 0.6, d + 1.1, cx, T - 0.85, cz, 0.05); B(base, 'walnut', w + 1.3, 0.16, d + 1.3, cx, T - 1.07, cz, 0.05); this.frameRim(base, 'brass', x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, 0.2, 0.05, T - 0.255); this.frameRim(base, 'walnut', x0, x1, z0, z1, 0.45, 0.4, T + 0.07); this.frameRim(base, 'walnut', x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, 0.35, 0.5, T - 0.28);
+    this.plate(def, base, cx, cz, x1, z1);
+    // ground
+    const inPool = (x, z) => this.pools.some((p) => x > p[0] && x < p[1] && z > p[2] && z < p[3]), cells = [];
+    for (let x = Math.ceil(x0); x < x1; x++) for (let z = Math.ceil(z0); z < z1; z++) if (!inPool(x, z) && !set.hole?.(x, z)) cells.push([x, this.gy, z, 'n']);
+    this.pools.forEach((p) => this.basin(base, p));
+    const groups = L.groups.map((G, i) => ({ cells: G.src.blocks.filter((c) => c[1] > this.gy || G.kind === 'slider' || G.kind === 'lift'), obj: this.objs[i], moves: G.kind !== 'static' }));
+    this.ground = new THREE.Group(); this.root.add(this.ground); groups.push({ cells, obj: this.ground, ground: true });
+    this.stone = new Masonry(groups, mats, this.gy); this.count = L.groups.length;
+    this.field = new Field({ sun: SUN.toArray(), color: SUNC.toArray(), stone: [0.62, 0.55, 0.45], ground: [0.2, 0.17, 0.14], sky: [0.13, 0.13, 0.145], gy: this.gy });
+    this.cfg = null; this.pose(); this.light(true);
+    const I = new THREE.Matrix4();
+    base.build(mats, this.root, this.field, I); foliage(baseLeaves, mats.leaf, this.root, this.field, I);
+    this.house.updateMatrixWorld(true);
+    buckets.forEach((b, i) => { const m = L.world ? I : this.objs[i].matrixWorld; b.build(mats, this.objs[i], this.field, m); foliage(leaves[i], mats.leaf, this.objs[i], this.field, m); });
+    frame.forEach((b, i) => { if (b) for (const m of b.build(mats, this.objs[i], this.field, this.objs[i].matrixWorld)) this.dyn.push(m); });
+    for (const g of this.gears) g.bucket.build(mats, g.obj, null).forEach((m) => { const n = m.geometry.attributes.position.count, a = new Float32Array(n * 4).fill(0); for (let i = 0; i < n; i++) { a[i * 4] = a[i * 4 + 1] = 0.12; a[i * 4 + 2] = 0.08; a[i * 4 + 3] = 0.85; } m.geometry.setAttribute('gi', new THREE.BufferAttribute(a, 4)); });
+    this.stone.update(1); this.points = this.outline(set); this.core = this.inner();
   }
-  // put an object on a tile, oriented to its local normal
-  attach(o, t, lift = 0.001) {
-    const tile = this.L.tiles[t];
-    o.position.copy(V(tile.c)).addScaledVector(V(tile.n), lift);
-    o.quaternion.setFromUnitVectors(UPV, V(tile.n));
-    o.userData.tile = t;
-    o.userData.base = o.position.clone();
-    o.userData.up = V(tile.n);
-    const holder = this.holderOf(tile);
-    holder.add(o);
-    o.traverse((m) => { if (m.isMesh) m.userData.tileHit = t; });
-    this.items.push(o);
+  frameRim(b, mat, x0, x1, z0, z1, w, h, y) { const W = x1 - x0 + w * 2, D = z1 - z0; for (const s of [0, 1]) { B(b, mat, W, h, w, (x0 + x1) / 2, y - h / 2, s ? z1 + w / 2 : z0 - w / 2, 0.03); B(b, mat, w, h, D, s ? x1 + w / 2 : x0 - w / 2, y - h / 2, (z0 + z1) / 2, 0.03); } }
+  basin(b, [x0, x1, z0, z1]) {
+    const T = this.top, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0; const g = new THREE.PlaneGeometry(w, d, Math.ceil(w * 2), Math.ceil(d * 2)); g.rotateX(-Math.PI / 2); b.add('poolFloor', g, place(cx, T - 0.36, cz));
+    for (const [X, Z, W, D] of [[cx, z0 + 0.03, w, 0.06], [cx, z1 - 0.03, w, 0.06], [x0 + 0.03, cz, 0.06, d], [x1 - 0.03, cz, 0.06, d]]) B(b, 'body2O', W, 0.4, D, X, T - 0.19, Z, 0.01);
+    for (const [X, Z, W, D] of [[cx, z0, w + 0.2, 0.2], [cx, z1, w + 0.2, 0.2], [x0, cz, 0.2, d - 0.2], [x1, cz, 0.2, d - 0.2]]) B(b, 'body2O', W, 0.07, D, X, T + 0.025, Z, 0.015);
+    this.pool.add(x0, x1, z0, z1, T - 0.1, this.root);
   }
-  holderOf(tile) {
-    const G = this.L.groups[tile.g];
-    if (G.kind !== 'lift') return this.nodes[tile.g];
-    const k = tile.cell.join(',');
-    return this.liftBlocks[G.li].find((h) => h.userData.cell.join(',') === k) || this.nodes[tile.g];
+  // engraved brass plate on the front edge
+  plate(def, b, cx, cz, x1, z1) {
+    const c = document.createElement('canvas'); c.width = 768; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#d9b060'; x.fillRect(0, 0, 768, 128); x.strokeStyle = '#5c4119'; x.lineWidth = 2; x.strokeRect(12, 12, 744, 104); x.fillStyle = '#3a270d'; x.textAlign = 'center'; x.font = '500 54px Newsreader, Georgia, serif'; x.fillText(def.title, 384, 82);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const m = new THREE.Mesh(new RoundedPlate(), new THREE.MeshStandardMaterial({ map: t, metalness: 0.25, roughness: 0.42 })); m.position.set(cx, this.top - 0.74, z1 + 0.56); m.receiveShadow = true; this.root.add(m); this.label = m;
   }
-  decoCell(parent, b, P, G) {
-    const fl = b[3] || '', c = V(b);
-    let o = null;
-    if (fl.includes('d')) { o = D.dome(P); o.position.copy(c); }
-    else if (fl.includes('t')) { o = D.turret(P); o.position.copy(c); }
-    else if (fl.includes('r') || fl.includes('q')) {
-      // an archway block: solid for the logic, open to the eye
-      o = new THREE.Mesh(D.archGeo(fl.includes('q') ? 'x' : 'z'), D.mat(fl.includes('a') ? P.acc : P.col, { rough: 0.85 }));
-      o.position.copy(c);
-      o.castShadow = o.receiveShadow = true;
-      o.userData.g = G.i;
-      this.solids.push(o);
-    }
-    if (o) { o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.userData.g = G.i; } }); parent.add(o); }
+  outline(set) {
+    const [x0, x1, z0, z1] = this.rect, T = this.top, p = []; for (const x of [x0 - 0.7, x1 + 0.7]) for (const z of [z0 - 0.7, z1 + 0.7]) p.push(V3(x, T - 1.1, z)); for (const [x, y, z] of set.reach || []) for (const [a, b] of this.L.world ? [[x, z], [z, -x], [-x, -z], [-z, x]] : [[x, z]]) p.push(V3(a, y, b)); return p;
   }
-  decoItem(node, d, P) {
-    const [type, x, y, z, arg] = d;
-    const k = x * 7 + y * 13 + z * 29;
-    const o = type === 'tree' ? D.tree(P, k) : type === 'hedge' ? D.hedge(P) : type === 'lamp' ? D.lamp(P) : type === 'flag' ? D.flag(P) : type === 'dome' ? D.dome(P, arg === 'big') : type === 'turret' ? D.turret(P) : null;
-    if (!o) return;
-    o.position.set(x, y + 0.5, z);
-    if (type === 'dome' || type === 'turret') o.position.y += 0.5;
-    const cn = { nw: [-0.4, -0.4], ne: [0.4, -0.4], sw: [-0.4, 0.4], se: [0.4, 0.4] }[arg];
-    if (cn) { o.position.x += cn[0]; o.position.z += cn[1]; o.scale.setScalar(0.85); }
-    if (type === 'lamp') this.lamps.push(o);
-    node.add(o);
+  // just the buildings and the crank: what a narrow screen has to show
+  inner() {
+    const p = []; for (const G of this.L.groups) for (const c of G.src.blocks) if (c[1] > this.gy) for (const q of this.L.world ? [0, 1, 2, 3] : [0]) { let [x, y, z] = c; for (let i = 0; i < q; i++) [x, z] = [z, -x]; for (const [a, b, d] of [[-0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, 0.5, -0.5]]) p.push(V3(x + a, y + b, z + d)); }
+    for (const [x, y, z] of this.points.slice(4).map((q) => q.toArray())) p.push(V3(x, y, z)); for (const g of this.gears) if (g.handle) { const o = g.outer.position; p.push(o.clone().addScalar(-0.5), o.clone().add(V3(0.7, 0, 0)), o.clone().add(V3(0, 0, 0.7)), o.clone().add(V3(0.4, -0.3, 0.4))); } return p;
   }
-  // arched windows on tall exposed faces (deterministic scatter)
-  windows(node, G, own, blocks, P) {
-    const geo = D.windowPane();
-    const wm = D.mat('#40385a', { rough: 1, env: 0.2 });
-    const glowm = D.mat(P.glow, { emit: P.glow, ei: 0.9 });
-    const occ = (x, y, z) => own.has(x + ',' + y + ',' + z);
-    for (const b of blocks) {
-      const [x, y, z] = b;
-      if (!occ(x, y + 1, z) || !occ(x, y - 1, z)) continue; // mid-column cells only
-      for (const [n, ry] of [[[1, 0, 0], Math.PI / 2], [[0, 0, 1], 0]]) {
-        if (occ(x + n[0], y, z + n[2])) continue;
-        const r = D.hash(x, y, z + n[0] * 5);
-        if (r > 0.2) continue;
-        const w = new THREE.Mesh(geo, r < 0.05 ? glowm : wm);
-        w.position.set(x + n[0] * 0.502, y, z + n[2] * 0.502);
-        w.rotation.y = ry;
-        node.add(w);
-      }
-    }
+  // ---------- poses ----------
+  matrixOf(i, v = this.v, lift = this.lift) {
+    const G = this.L.groups[i], g = G.src, o = this.objs[i]; o.position.set(0, 0, 0); o.rotation.set(0, 0, 0);
+    if (G.kind === 'rotor') { const a = v[G.mi] * Math.PI / 2; o.rotation[g.axis] = a; const p = V3(...g.pivot); o.position.copy(p).sub(p.clone().applyEuler(o.rotation)); }
+    else if (G.kind === 'slider') o.position.set(...g.dir).multiplyScalar(v[G.mi]);
+    else if (G.kind === 'lift') { const a = g.poses[0].off || [0, 0, 0], b = g.poses[1].off || [0, 0, 0], k = lift[G.li]; o.position.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k); o.visible = k > 0.001; }
   }
-  // ---------- view values -> matrices ----------
-  sync() {
-    const L = this.L;
-    if (L.world) {
-      const p = V(L.world.src.pivot);
-      this.root.matrix.makeTranslation(p.x, p.y, p.z).multiply(new THREE.Matrix4().makeRotationY((this.vm[L.world.mi] * Math.PI) / 2)).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
-    } else this.root.matrix.identity();
-    this.root.matrixWorldNeedsUpdate = true;
-    L.groups.forEach((G, i) => { ownMatrix(G, this.vm, this.vl, this.nodes[i].matrix); this.nodes[i].matrixWorldNeedsUpdate = true; });
-    // lift blocks travel from pose 0 to pose 1 in a cascade (lowest first)
-    L.lifts.forEach((G, j) => {
-      const p0 = (G.src.poses || [])[0] || {}, p1 = (G.src.poses || [])[1] || {};
-      const d = V(p0.off || [0, 0, 0]).sub(V(p1.off || [0, 0, 0]));
-      const hs = this.liftBlocks[j];
-      const ys = hs.map((h) => h.userData.cell[1]);
-      const lo = Math.min(...ys), hi = Math.max(...ys), span = Math.max(1, hi - lo);
-      const v = this.vl[j];
-      const unfold = G.src.style === 'unfold';
-      hs.forEach((h, k) => {
-        const c = h.userData.cell;
-        const delay = ((c[1] - lo) / span) * 0.45 + D.hash(c[0], c[2], k) * 0.08;
-        const e = E.out(Math.min(1, Math.max(0, (v - delay) / (1 - delay * 0.9))));
-        h.matrixAutoUpdate = false;
-        if (unfold) {
-          // each block unfolds about its own centre: turning, growing and settling the last step
-          const cv = V(c), a = (1 - e) * (k % 2 ? 1.5 : -1.5);
-          h.matrix.makeTranslation(cv.x, cv.y - 1.4 * (1 - e), cv.z)
-            .multiply(TM.makeRotationY(a)).multiply(TM2.makeRotationX(a * 0.5))
-            .multiply(TM3.makeScale(Math.max(0.001, e), Math.max(0.001, e), Math.max(0.001, e)))
-            .multiply(TM4.makeTranslation(-cv.x, -cv.y, -cv.z));
-        } else {
-          h.matrix.makeTranslation(d.x * (1 - e), d.y * (1 - e), d.z * (1 - e));
-          // lower blocks overtake the ones above mid-cascade; a hair of shrink that differs per height (gone at
-          // rest) keeps the faces of one column off a shared plane so they don't flicker
-          if (e < 1) { const s = 1 - 0.002 * (1 + c[1] - lo), cv = V(c); h.matrix.multiply(TM.makeTranslation(cv.x, cv.y, cv.z)).multiply(TM2.makeScale(s, s, s)).multiply(TM3.makeTranslation(-cv.x, -cv.y, -cv.z)); }
-        }
-        h.matrixWorldNeedsUpdate = true;
-        h.visible = e > 0.001 || v > 0.999;
-      });
-    });
+  pose() {
+    this.objs.forEach((o, i) => this.matrixOf(i)); const W = this.L.world; if (W) this.house.rotation.y = this.v[W.mi] * Math.PI / 2;
+    for (const g of this.gears) g.obj.rotation[g.axis] = (g.base || 0) + this.v[g.mech] * (g.lift ? 1 : Math.PI / 2) * g.ratio;
     this.root.updateMatrixWorld(true);
   }
-  setView(vm, vl) { this.vm = vm.slice(); this.vl = vl.slice(); this.sync(); }
-  // current world position & normal of a tile (follows animated matrices)
-  tileWorld(t, out = { c: new THREE.Vector3(), n: new THREE.Vector3() }) {
-    const tile = this.L.tiles[t];
-    const holder = this.holderOf(tile);
-    out.c.copy(V(tile.c)).applyMatrix4(holder.matrixWorld);
-    out.n.copy(V(tile.n)).transformDirection(holder.matrixWorld).round();
-    return out;
+  // after a snap: joints and light for the configuration we are now in
+  light(instant) {
+    const L = this.L, m = this.v.map(Math.round), G = F.graph(L, m.map((v, i) => this.norm(i, v)), this.lift.map(Math.round)), poses = L.groups.map((g) => G.P[g.i]); poses.push({ M: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] });
+    const solid = []; L.groups.forEach((g, i) => { for (const c of g.src.blocks) if (!shape(c[3])) { const w = F.xp(poses[i], c.slice(0, 3)).map(Math.round); if (w[1] > this.gy) solid.push(w); } });
+    this.field.set(solid); this.stone.configure(poses, G, this.field, this.gy, instant); this.graph = G;
+    for (const o of this.dyn) this.field.bake(o.geometry, o.matrixWorld);          // stairs, arches and columns that turned
   }
-  // tile under a ray hit (or null)
-  tileFromHit(hit) {
-    if (hit.object.userData.tileHit != null) return hit.object.userData.tileHit;
-    if (hit.object.userData.tile != null) return hit.object.userData.tile;
-    const gi = hit.object.userData.g;
-    if (gi == null || !hit.face) return null;
-    const node = hit.object.parent;
-    const lp = node.worldToLocal(hit.point.clone());
-    const n = hit.face.normal.clone().round();
-    const cell = lp.clone().addScaledVector(n, -0.5).round();
-    const G = this.L.groups[gi];
-    const F0 = F.faceName([n.x, n.y, n.z]);
-    const k = G.id + ':' + [cell.x, cell.y, cell.z].join(',') + (F0 === '+y' ? '' : ':' + F0);
-    const id = this.L.key.get(k);
-    return id == null ? null : id;
-  }
-  // water foam + reflections: every column crossing the water, with how tall it stands above it
-  pillars(Gr, waterY) {
-    const top = new Map();
-    for (const G of this.L.groups) for (const c of G.cells) {
-      const w = F.xp(Gr.P[G.i], c);
-      const k = Math.round(w[0]) + ',' + Math.round(w[2]);
-      const e = top.get(k) || { lo: Infinity, hi: -Infinity, x: w[0], z: w[2] };
-      e.lo = Math.min(e.lo, w[1]); e.hi = Math.max(e.hi, w[1]);
-      top.set(k, e);
-    }
-    const out = [];
-    for (const e of top.values()) if (e.lo <= waterY + 0.5 && e.hi >= waterY) out.push([e.x, e.z, Math.min(6, e.hi - waterY + 0.5), 1]);
-    return out.sort((a, b) => b[2] - a[2]);
-  }
-  // screen box of every walkable tile over each mechanism position (so the camera stays put); columns may
-  // run off the bottom of the frame into the mist and the lake
-  // (for whole-level rotation only the given world orientation counts, and the camera re-frames on a turn)
-  bounds(waterY, worldV) {
-    const L = this.L;
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ylo = Infinity;
-    const base = L.mechs.map((G) => G.start), lift = L.lifts.map(() => 1);
-    if (L.world && worldV != null) base[L.world.mi] = worldV;
-    const combos = [base];
-    L.mechs.forEach((G, i) => { if (G === L.world && worldV != null) return; G.dom.forEach((v) => { const m = base.slice(); m[i] = v; combos.push(m); }); });
-    for (const m of combos) {
-      const Gr = F.graph(L, m, lift);
-      Gr.W.forEach((w, i) => {
-        if (!w.active) return;
-        const s = F.scr(w.c);
-        u0 = Math.min(u0, s[0] - 0.9); u1 = Math.max(u1, s[0] + 0.9); v0 = Math.min(v0, s[1] - 0.7); v1 = Math.max(v1, s[1] + 1.1);
-        x0 = Math.min(x0, w.c[0]); x1 = Math.max(x1, w.c[0]); z0 = Math.min(z0, w.c[2]); z1 = Math.max(z1, w.c[2]); ylo = Math.min(ylo, w.c[1]);
-      });
-    }
-    return { u0, u1, v0, v1, ylo, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, rad: Math.hypot(x1 - x0, z1 - z0) / 2 + 7 };
-  }
-  animate(dt, t, st) {
-    if (this.goal) { const u = this.goal.userData; u.glyph.rotation.y += dt * 1.3; u.glyph.position.y = 0.95 + Math.sin(t * 2) * 0.05; u.halo.rotation.x = Math.PI / 2 + Math.sin(t * 0.8) * 0.3; u.halo.rotation.y = t * 0.6; }
-    if (this.glim && this.glim.visible) { const u = this.glim.userData; this.glim.children.forEach((c, i) => (c.rotation.y += dt * (2 + i))); this.glim.position.copy(u.base).addScaledVector(u.up, 0.4 + Math.sin(t * 2.6) * 0.06); }
-    this.lamps.forEach((l, i) => { l.userData.orb.material.emissiveIntensity = 1.4 + Math.sin(t * 3 + i * 1.7) * 0.25; });
-    if (st) {
-      const pr = F.pressed(this.L, st);
-      this.plates.forEach((o) => {
-        const on = pr[o.userData.i];
-        const u = o.userData;
-        const k = on ? 1 : 0;
-        u.p = (u.p ?? 0) + (k - (u.p ?? 0)) * Math.min(1, dt * 10);
-        u.slab.position.y = 0.03 - u.p * 0.025;
-        u.ring.position.y = 0.065 - u.p * 0.025;
-        u.ring.material = D.mat(this.P.glow, { emit: this.P.glow, ei: u.p * 1.8 });
-      });
-    }
-  }
-  dispose() {
-    this.root.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
-    this.scene.remove(this.root);
-    this.stoneMat.dispose();
-  }
+  norm(i, v) { const G = this.L.mechs[i]; return G.src.cyc ? ((v % 4) + 4) % 4 : v; }
+  // brass works driven by mechanism `mech`: ratio = turns of this part per turn of the mechanism
+  drive(mech, axis, ratio, pos, o = {}) { const obj = new THREE.Group(), outer = new THREE.Group(); outer.position.set(...pos); if (o.rot) outer.rotation.set(...o.rot); outer.add(obj); this.root.add(outer); const g = { mech, axis, ratio, obj, outer, bucket: new Bucket(), ...o }; this.gears.push(g); return g; }
+  update(dt) { this.stone.update(dt); }
+  dispose() { this.root.removeFromParent(); this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.pool.clear(); this.label.material.map.dispose(); this.label.material.dispose(); }
 }
-
-// one cube face as two triangles; aF = (u, v, kind) with v running "up" the face
-function quad(pos, nor, col, af, cell, n, c, kind) {
-  const [x, y, z] = cell;
-  const nx = n[0], ny = n[1], nz = n[2];
-  // tangent (u) and bitangent (v) for this face
-  let u, v;
-  if (ny) { u = [1, 0, 0]; v = [0, 0, -ny]; }
-  else if (nx) { u = [0, 0, -nx]; v = [0, 1, 0]; }
-  else { u = [nz, 0, 0]; v = [0, 1, 0]; }
-  const cx = x + nx * 0.5, cy = y + ny * 0.5, cz = z + nz * 0.5;
-  const P = (a, b) => [cx + (u[0] * a + v[0] * b), cy + (u[1] * a + v[1] * b), cz + (u[2] * a + v[2] * b)];
-  const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
-  const vs = corners.map(([a, b]) => P(a, b));
-  // winding: make sure the triangle faces along n
-  const e1 = [vs[1][0] - vs[0][0], vs[1][1] - vs[0][1], vs[1][2] - vs[0][2]], e2 = [vs[2][0] - vs[0][0], vs[2][1] - vs[0][1], vs[2][2] - vs[0][2]];
-  const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-  const flip = cr[0] * nx + cr[1] * ny + cr[2] * nz < 0;
-  const order = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
-  for (const i of order) {
-    pos.push(...vs[i]); nor.push(nx, ny, nz); col.push(c.r, c.g, c.b);
-    af.push(corners[i][0] + 0.5, corners[i][1] + 0.5, kind);
-  }
-}
-// a flight of four solid steps filling one cell, rising along d
-function stairGeo(s, base) {
-  const d = F.FACE[s[3]];
-  const geos = [];
-  const tread = base.clone().lerp(new THREE.Color('#ffffff'), 0.1);
-  for (let k = 0; k < 4; k++) {
-    const h = (k + 1) / 4;
-    const g = new THREE.BoxGeometry(d[0] ? 0.25 : 1, h, d[2] ? 0.25 : 1);
-    const along = -0.5 + (k + 0.5) / 4;
-    g.translate(d[0] * along, -0.5 + h / 2, d[2] * along);
-    const n = g.attributes.normal, cols = [], af = [];
-    for (let i = 0; i < n.count; i++) {
-      const top = n.getY(i) > 0.5;
-      const c = top ? tread : base;
-      cols.push(c.r, c.g, c.b);
-      af.push(0.5, 0.5, 0);
-    }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    g.setAttribute('aF', new THREE.Float32BufferAttribute(af, 3));
-    g.deleteAttribute('uv');
-    geos.push(g);
-  }
-  const m = D.mergeGeometries(geos);
-  m.translate(s[0], s[1], s[2]);
-  return m;
-}
+class RoundedPlate extends THREE.PlaneGeometry { constructor() { super(3.3, 0.5); } }
+export { seam };
