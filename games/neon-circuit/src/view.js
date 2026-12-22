@@ -11,7 +11,7 @@ const PAINT = { '#FFD23F': 0xc98a08, '#5CF2A5': 0x0c3f33, '#FF5D73': 0x8c0d14, '
 export default async function create(canvas, { onLost }) {
   const stage = new Stage(canvas, { fov: 42, near: 0.3, far: 700, exposure: 1.12, onLost, aoRadius: 0.7, aoIntensity: 0.85, bloom: { strength: 0.42, radius: 0.62, threshold: 1.05 }, lens: { vignette: 0.42, contrast: 1.07, saturation: 1.04, tint: [1, 0.995, 1.01], fringe: 0.001 } });
   const { scene, camera, renderer } = stage;
-  try { await Promise.race([Promise.all([document.fonts.load('700 60px Rubik'), document.fonts.load('500 60px Rubik')]), new Promise((r) => setTimeout(r, 900))]); } catch (e) { /* system font */ }
+  await Arcade.fonts(['700 60px Rubik', '500 60px Rubik'], 900);
   scene.background = new THREE.Color(0x07090e); scene.fog = new THREE.FogExp2(0x10131b, 0.0052);
   const strips = []; for (let i = -2; i <= 2; i++) strips.push({ pos: [i % 2 ? 7 : -7, 15, i * 11], size: [5, 1.2], color: 0xffa65c, power: 14 });
   scene.environment = studioEnv(renderer, [...strips, { pos: [-18, 5, -6], size: [22, 5], color: 0xffa860, power: 0.9 }, { pos: [18, 4, 2], size: [24, 4], color: 0x8fb4ff, power: 0.7 }, { pos: [0, 2.5, -20], size: [40, 4], color: 0xff9a5c, power: 1.1 }, { pos: [0, 3, 20], size: [40, 5], color: 0x7f96c0, power: 0.55 }, { pos: [-16, 9, 8], size: [2, 7], color: 0xff4468, power: 2.4 }, { pos: [17, 9, -9], size: [2, 7], color: 0x3cc4ff, power: 2 }], 0x0b0d13, 0.012);

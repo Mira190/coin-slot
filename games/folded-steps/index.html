@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{--card:#f4eee1;--ink:#2b2119;--dim:#6b5c4b;--line:rgba(43,33,25,.2);--brass:#8a5a17;--fill:#2b2119;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -52,8 +52,6 @@ body.touch .keys{display:none}
 #tools button{border:0;border-radius:0;border-right:1px solid var(--line);min-height:46px;padding:0 15px;font-size:15px}#tools button:last-child{border-right:0}#tools button:first-child{border-radius:4px 0 0 4px}
 #note{left:50%;bottom:calc(16px + var(--sb));transform:translate(-50%,8px);padding:10px 18px;max-width:min(620px,calc(100vw - 24px));width:max-content;text-align:center;font-size:16px;line-height:1.35;opacity:0;transition:opacity .25s,transform .25s;text-wrap:balance}
 #note.on{opacity:1;transform:translate(-50%,0)}
-#load{position:fixed;inset:0;z-index:20;background:#1d140d;color:#e9dfcd;display:grid;place-items:center;font:400 22px Newsreader,Georgia,serif;transition:opacity .5s,visibility .5s}
-body:not([data-mode=load]) #load{opacity:0;visibility:hidden}
 @media (max-width:860px){
 .sheet{left:10px;right:10px;top:auto;bottom:calc(10px + var(--sb));width:auto;max-height:61%;transform:translateY(12px);padding:18px 18px 16px;gap:12px}
 [data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{transform:none}
@@ -64,8 +62,48 @@ h1{font-size:40px}h2{font-size:30px}.sheet .row{gap:7px}.sheet .row button,.shee
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<!-- preload -->
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.core.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/GTAOPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/GTAOShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/PoissonDenoiseShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/math/SimplexNoise.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="../../arcade/gfx/kit.js">
+<link rel="modulepreload" href="src/view.js">
+<link rel="modulepreload" href="src/mats.js">
+<link rel="modulepreload" href="src/water.js">
+<link rel="modulepreload" href="src/room.js">
+<link rel="modulepreload" href="src/world.js">
+<link rel="modulepreload" href="src/walker.js">
+<link rel="modulepreload" href="src/audio.js">
+<link rel="modulepreload" href="src/levels.js">
+<link rel="modulepreload" href="src/plan.js">
+<link rel="modulepreload" href="src/parts.js">
+<link rel="modulepreload" href="src/logic.js">
+<link rel="modulepreload" href="../../arcade/gfx/stage.js">
+<link rel="modulepreload" href="src/masonry.js">
+<link rel="modulepreload" href="src/gi.js">
+<link rel="modulepreload" href="src/sets.js">
+<!-- /preload -->
+<link rel="stylesheet" href="../../arcade/loader.css">
 </head>
 <body data-mode="load">
+<div id="load" class="ld" style='--c:#6b4a33;--a:#e8c48a;--at:50% 50%;--ld-font:500 clamp(30px,5vw,46px)/1.1 Newsreader,Georgia,serif'><img src="poster.webp" alt="" fetchpriority="high" decoding="sync"><div class="ld-t"><b class="ld-n">Folded Steps</b><span id="loadT" role="status">Setting out the models</span><i></i></div></div>
+<script src="../../arcade/loader.js"></script>
 <canvas id="gl" tabindex="-1" aria-label="The model. Arrow keys walk, Q and E turn the crank."></canvas>
 <div id="hud" inert>
   <div id="name" class="tag"><span id="no">1</span><span id="lv" class="t"></span><span id="sub"><span id="turns">0 turns</span><svg id="star" viewBox="0 0 20 20" role="img"><path d="M10 1.8l2.4 5.4 5.8.6-4.3 3.9 1.2 5.8L10 14.6l-5.1 2.9 1.2-5.8L1.8 7.8l5.8-.6z"/></svg></span></div>
@@ -87,7 +125,6 @@ h1{font-size:40px}h2{font-size:30px}.sheet .row{gap:7px}.sheet .row button,.shee
   <h2 id="endT"></h2><p id="endP"></p>
   <div class="row"><button class="go" id="next">Next model</button><button id="again">Play it again</button><button data-menu>All models</button></div>
 </section>
-<div id="load" role="status">Setting out the models</div>
 <script src="../../arcade/page.js" data-game="folded-steps" data-back="none"></script>
 <script type="module" src="src/main.js"></script>
 </body>

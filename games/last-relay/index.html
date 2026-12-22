@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{--ink:#edf1f4;--dim:#a9b3bc;--hot:#ff6a45;--amber:#ffbe78;--teal:#8fd0c4;--line:rgba(237,241,244,.2);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -25,11 +25,8 @@ button.go:hover{background:#ffd3a0}
 /* screens */
 .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:calc(24px + var(--st)) calc(clamp(20px,6vw,96px) + var(--sr)) calc(24px + var(--sb)) calc(clamp(20px,6vw,96px) + var(--sl));opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s;overflow:auto;background:linear-gradient(90deg,rgba(9,12,15,.86),rgba(9,12,15,.5) 42%,rgba(9,12,15,0) 74%)}
 .screen>*{max-width:480px}
-[data-mode=load] #load,[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible}
+[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible}
 #pause,#end{background:linear-gradient(90deg,rgba(9,12,15,.92),rgba(9,12,15,.66) 60%,rgba(9,12,15,.4))}
-#load{background:#12161b;justify-content:flex-end;gap:12px}
-#load i{display:block;height:2px;background:linear-gradient(90deg,transparent,var(--amber),transparent);background-size:45% 100%;background-repeat:no-repeat;animation:sl 1.4s linear infinite}
-@keyframes sl{from{background-position:-80% 0}to{background-position:180% 0}}
 h1{font-weight:700;font-size:clamp(64px,11vw,136px);line-height:.84;margin:0;letter-spacing:-.015em}
 h2{font-weight:700;font-size:clamp(44px,7vw,76px);line-height:.92;margin:0}
 p{margin:0;color:#d3dae0;max-width:42ch}
@@ -74,8 +71,43 @@ body.touch #tPause{top:calc(16px + var(--st));right:calc(16px + var(--sr));width
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<!-- preload -->
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.core.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/GTAOPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/GTAOShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/PoissonDenoiseShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/math/SimplexNoise.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="../../arcade/gfx/kit.js">
+<link rel="modulepreload" href="src/world.js">
+<link rel="modulepreload" href="src/gun.js">
+<link rel="modulepreload" href="src/fx.js">
+<link rel="modulepreload" href="src/enemies.js">
+<link rel="modulepreload" href="src/audio.js">
+<link rel="modulepreload" href="src/physics.js">
+<link rel="modulepreload" href="../../arcade/gfx/stage.js">
+<link rel="modulepreload" href="../../arcade/gfx/mirror.js">
+<link rel="modulepreload" href="src/parts.js">
+<link rel="modulepreload" href="src/tank.js">
+<!-- /preload -->
+<link rel="stylesheet" href="../../arcade/loader.css">
 </head>
 <body data-mode="load">
+<div id="load" class="ld" style='--c:#2b2f38;--a:var(--amber);--at:50% 50%;--ld-font:700 clamp(34px,5vw,52px)/1 "Barlow Condensed",sans-serif'><img src="poster.webp" alt="" fetchpriority="high" decoding="sync"><div class="ld-t"><b class="ld-n">Last Relay</b><span id="loadT" role="status">Building the yard</span><i></i></div></div>
+<script src="../../arcade/loader.js"></script>
 <canvas id="gl" aria-label="Last Relay game view"></canvas>
 <div id="hud" aria-hidden="true">
   <div id="hurt"></div><div id="dirs"></div>
@@ -107,7 +139,6 @@ body.touch #tPause{top:calc(16px + var(--st));right:calc(16px + var(--sr));width
   <h2 id="endT"></h2><p id="endP"></p><dl id="stats"></dl>
   <div class="row"><button class="go" id="again">Go again</button><button id="toMenu">Main menu</button></div>
 </section>
-<div id="load" class="screen"><span id="loadT" role="status">Building the yard</span><i></i></div>
 <script src="../../arcade/page.js" data-game="last-relay" data-back="none"></script>
 <script type="module" src="src/main.js"></script>
 </body>

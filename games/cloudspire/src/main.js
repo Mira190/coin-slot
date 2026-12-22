@@ -7,13 +7,13 @@ import { World, TOWER, LAP, SEG } from './world.js';
 import { Runner } from './runner.js';
 import { Hunter } from './hunter.js';
 import { Course, LANE } from './course.js';
-import { FX } from './fx.js';
+import { FX, GapCloud } from './fx.js';
 import { Sound } from './audio.js';
 
 const $ = (id) => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), fmt = (n) => Math.floor(n).toLocaleString('en-US');
 const touch = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches, KEY = 'cloudspire.best', MENU_S = 101;
 let best = 0; try { best = Math.floor(+JSON.parse(localStorage.getItem(KEY)) || 0); } catch (e) { /* private mode */ }
-const canvas = $('gl'), sound = new Sound(); let stage, sky, world, runner, hunter, course, fx, mode = 'load', G = null, T = 0, manual = false;
+const canvas = $('gl'), sound = new Sound(); let stage, sky, world, runner, hunter, course, fx, cloud, mode = 'load', G = null, T = 0, manual = false;
 const cam = { p: V(), l: V(), fov: 58, shake: 0 }, H = { x: 5, y: 0, z: 0, leap: 0, on: 0, claw: 0, look: 0 };
 
 function fresh(from = 0, keep) {
@@ -47,7 +47,8 @@ function stumble(r) {
   G.trip = 1; G.tripT = 0; G.speed *= 0.84; sound.n = 0; if (G.hunt > 0.15) { caught(); return; } G.hunt = 1; H.on = 1; if (H.z < -G.s + 7) H.z = -G.s + 9; sound.howl(0.4, 0.5); say('It is beside you', 'Keep your feet until it falls back', 2.6);
 }
 function caught() { G.over = 0.001; G.how = 'caught'; H.lx = H.x; H.ly = H.y; H.lz = H.z + G.s; sound.howl(0.55, 0); $('say').classList.remove('on'); }
-function fell() { G.over = 0.001; G.how = 'fall'; G.vy = Math.min(0, G.vy); sound.fall(); $('say').classList.remove('on'); }
+// Off the edge: gravity takes over, and the run-up dies away before the far side of the break (2.95 m into its tile).
+function fell(gap) { G.over = 0.001; G.how = 'fall'; G.air = true; G.low = 0; G.g = 24; G.vy = -1.5; G.lane = G.x / LANE; G.pit = gap.s; G.brake = G.speed / Math.max(0.05, gap.s + 0.95 - G.s); for (const b of course.bells) if (Math.abs(b.s - gap.s) < 5) b.on = false; sound.fall(); $('say').classList.remove('on'); }
 function ring() {
   const first = G.laps === 0 && !G.from; G.laps++; G.score += 500; world.ring = 1; for (let i = 0; i < (first ? 4 : 2); i++) setTimeout(() => sound.great(), i * 2900); G.hunt = 0;
   if (first) { G.won = 0.001; $('say').classList.remove('on'); } else say('The great bell answers', 'Lap ' + (G.laps + 1) + ', faster', 3);
@@ -61,14 +62,14 @@ function finish() {
 function tick(dt) {
   T += dt; G.t += dt; const pre = G.s; if (G.intro > 0) G.intro -= dt;
   const slow = G.over ? (G.how === 'fall' ? 0.55 : Math.max(0.12, 1 - G.over * 0.9)) : 1, d = dt * slow, top = 10 + Math.min(5, G.s / 125) + Math.min(4, G.laps * 1.2);
-  if (G.won) { G.won += dt; G.speed = Math.max(0, G.speed - dt * 11); } else if (!G.over) G.speed += (top - G.speed) * (1 - Math.exp(-dt * 0.9)); G.s += (G.over && G.how === 'caught' ? G.speed * Math.max(0, 1 - G.over * 1.6) : G.speed) * d;
+  if (G.won) { G.won += dt; G.speed = Math.max(0, G.speed - dt * 11); } else if (G.over && G.how === 'fall') G.speed *= Math.exp(-d * G.brake); else if (!G.over) G.speed += (top - G.speed) * (1 - Math.exp(-dt * 0.9)); G.s += (G.over && G.how === 'caught' ? G.speed * Math.max(0, 1 - G.over * 1.6) : G.speed) * d;
   const tx = G.lane * LANE, vx = (tx - G.x) * (1 - Math.exp(-d * 11)); G.x += vx; G.lean = clamp((tx - G.x) * 0.62, -0.8, 0.8); G.tripT += d; G.trip = G.over ? (G.how === 'caught' ? 1 : 0) : G.tripT < 0.7 ? smooth(0.7, 0.25, G.tripT) : 0;
   if (G.air) { G.vy -= G.g * d; G.y += G.vy * d; if (G.y <= 0 && G.vy < 0 && !(G.over && G.how === 'fall')) { G.y = 0; G.air = false; G.vy = 0; sound.land(); fx.puff(G.x, 0, -G.s, 7, 0.28, 1.3, 0.3); if (G.want === 'down' && G.wantT > 0) slide(); else if (G.want === 'up' && G.wantT > 0) jump(); G.want = null; } }
   G.wantT -= d; if (G.low > 0) { G.low -= d; if (Math.random() < 0.5) fx.puff(G.x, 0, -G.s - 0.3, 1, 0.24, 0.8, 0.24); if (G.low <= 0) G.low = 0; }
   if (runner.step !== G.stepN) { G.stepN = runner.step; if (!G.air && !G.low) { sound.step(runner.step & 1 ? 1 : -1); const f = runner.feet[runner.step & 1]; fx.puff(f.x, 0, f.z, 1, 0.2, 0.4, 0.2); } }
   // hits
   if (!G.over && !G.won) {
-    const r = course.test(pre, G.s, G.x, G.y, G.low > 0); if (r) { if (r.kind === 'gap') { if (!G.air) fell(); } else stumble(r); }
+    const r = course.test(pre, G.s, G.x, G.y, G.low > 0); if (r) { if (r.kind === 'gap') { if (!G.air) fell(r); } else stumble(r); }
     for (const b of course.bells) { if (b.s > G.s + 1) break; if (b.on && Math.abs(b.s - G.s) < 0.75 && Math.abs(b.x - G.x) < 0.95 && Math.abs(b.y - 0.95 - G.y) < 1.05) { b.on = false; G.bells++; G.score += 25; G.hunt = Math.max(0, G.hunt - 0.035); G.streakT = 0; sound.pick(); fx.chime(b.x, b.y, -b.s, 8, G.speed); } }
     G.streakT += dt; if (G.streakT > 1.6) sound.n = 0; G.score += (G.s - pre); G.hunt = Math.max(0, G.hunt - dt / 9.5);
     const lap = (G.s - TOWER - 9) / LAP; if (Math.floor(lap) > Math.floor((pre - TOWER - 9) / LAP)) ring();
@@ -104,14 +105,14 @@ function chase(dt) {
   const p = V(cam.x * 0.74, Hh + cam.y * 0.28, z + D), l = V(cam.x * 0.80, (tall ? 1.35 : 0.95) + cam.y * 0.32, z - (tall ? 8.5 : 6.5)); let f = F;
   if (G.intro > 0) { const k = smooth(1.35, 0.0, G.intro), a = k * Math.PI, r = mix(3.4, D, k); p.set(mix(-1.1, cam.x * 0.74, k) - Math.sin(a) * 2.2, mix(1.25, Hh, k), z - Math.cos(a) * r); l.set(mix(0.25, cam.x * 0.8, k), mix(1.25, 0.95, k), mix(z + 1.5, z - 6.5, k * k)); f = mix(tall ? 62 : 46, F, k); cam.cut = true; }
   if (G.over && G.how === 'caught') { const k = smooth(0, 0.8, G.over); p.lerp(V(G.x - 1.4, 0.8, z - 4.6), k); l.lerp(V(G.x + (tall ? 0.2 : 1.15), tall ? 1.5 : 1.75, z + 0.7), k); f = mix(F, tall ? 62 : 48, k); aim(p, l, f, 1 - Math.exp(-dt * 7)); return; }
-  if (G.over) { p.set(cam.x * 0.7, 3.4, -G.fs + D - 1.5); l.set(G.x, G.y + 0.4, z - 0.5); aim(p, l, F, 1 - Math.exp(-dt * 6)); return; } G.fs = G.s;
+  if (G.over) { const k = smooth(0, 0.7, G.over); p.lerp(V(G.x * 0.7, tall ? 4.3 : 3.7, -G.pit + 3.1), k); l.lerp(V(G.x, Math.max(-3.2, G.y), z), smooth(0, 0.35, G.over)); if (G.y < -1.6 && !G.splash) { G.splash = true; for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283; fx.dust.add(G.x + Math.cos(a) * 0.3, -1.4, z + Math.sin(a) * 0.25, Math.cos(a) * 1.7, 0.7 + Math.random() * 0.8, Math.sin(a) * 1.1, [0.95, 0.84, 0.77], 0.5, 0.9, 1.1, { grow: 1.6 }); } } aim(p, l, F, 1 - Math.exp(-dt * 9)); return; }
   if (G.won) { const k = smooth(0, 1.6, G.won), q = still ? (G.won > 2 ? 1 : 0) : smooth(1.7, 4.6, G.won), tz = -TOWER; p.lerp(V(-2.5, 0.8, z - 5.4), k); l.lerp(V(0.5, 2.6, z + 5), k); p.lerp(V(-9, 26, tz - 27), q); l.lerp(V(tall ? -0.5 : 6.5, tall ? 26 : 31.5, tz), q); f = mix(F, mix(64, tall ? 74 : 56, q), k); aim(p, l, f, still ? 1 : 1 - Math.exp(-dt * 6)); return; }
   aim(p, l, f, 1);
 }
 const idleState = { mode: 'idle', x: 1.15, y: 0, z: -MENU_S, speed: 0, lean: 0, trip: 0, vy: 0, wx: -2.2, wz: 1.2 };
 function idle(dt) { T += dt; runner.update(dt, idleState); const tall = stage.w / stage.h < 0.8, k = still ? 0 : Math.sin(T * 0.11), z = -MENU_S; cam.roll = 0; cam.shake = 0; cam.cut = true; hunter.root.visible = false; if (tall) aim(V(2.1 + k * 0.12, 1.5, z + 4.0), V(0.2, 0.9, z - 2.5), 62); else aim(V(1.95 + k * 0.15, 1.42, z + 3.3), V(-1.15 + k * 0.08, 2.15, z - 3.2), 52); }
 function draw(dt) {
-  const c = stage.camera, s = G && mode !== 'menu' ? G.s : MENU_S; wind.uT.value = T; const back = G && mode !== 'menu' && (G.intro > 0 || G.over || G.won) ? 42 : 0; world.reach = stage.tier > 1 ? 5 : 4; world.update(dt, T, s, Math.min(s, -cam.p.z) - back); course.draw(T, s); fx.update(dt, stage.h * stage.renderer.getPixelRatio(), c, -s, course.fires, still); sky.update(T, back ? -s + 14 : -s); stage.render(dt);
+  const c = stage.camera, s = G && mode !== 'menu' ? G.s : MENU_S; wind.uT.value = T; const back = G && mode !== 'menu' && (G.intro > 0 || G.over || G.won) ? 42 : 0; world.reach = stage.tier > 1 ? 5 : 4; world.update(dt, T, s, Math.min(s, -cam.p.z) - back); course.draw(T, s); cloud.update(T, s, course.rows); fx.update(dt, stage.h * stage.renderer.getPixelRatio(), c, -s, course.fires, still); sky.update(T, back ? -s + 14 : -s); stage.render(dt);
 }
 let last = 0, acc = 0;
 function frame(now) { requestAnimationFrame(frame); const raw = Math.min(0.25, (now - last) / 1000 || 0.016), dt = Math.min(0.05, raw); last = now; if (document.hidden || manual) return; if (mode === 'play') tick(dt); else if (mode === 'menu') idle(dt); else { acc += raw; if (acc < 0.2) return; acc = 0; } draw(mode === 'play' || mode === 'menu' ? dt : 0); }
@@ -132,13 +133,13 @@ addEventListener('pointermove', (e) => { if (!sw || e.pointerId !== sw.id) retur
 // autopilot used by the test harness
 function pilot() { if (G.over || G.won) return; for (const r of course.rows) { const d = r.s - G.s; if (d < -r.half || r.hit) continue; if (r.kind === 'block') { if (d < 13 && !r.free.includes(G.lane)) act(r.free.sort((a, b) => Math.abs(a - G.lane) - Math.abs(b - G.lane))[0] < G.lane ? 'left' : 'right'); } else { if (d < 11 && G.lane !== r.lane && !G.air && d > 5) act(r.lane < G.lane ? 'left' : 'right'); if (r.kind === 'slide') { if (d < 3.4 && G.low <= 0 && !G.air) act('down'); } else if (d < G.speed * 0.33 && d > 0 && !G.air) act('up'); } break; } }
 async function boot() {
-  const t0 = performance.now(), wait = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); }); await wait();
-  stage = new Stage(canvas, { fov: 56, near: 0.12, far: 6000, exposure: 1.02, aoRadius: 0.6, aoIntensity: 0.95, bloom: { strength: 0.24, radius: 0.6, threshold: 1.35 }, lens: { vignette: 0.26, grain: 0.02, fringe: 0.0009, contrast: 1.06, saturation: 1.05 }, onLost: () => { $('loadT').textContent = 'The graphics context was lost. Reload to continue.'; show('load'); } });
-  sky = new Heavens(stage); const M = materials(); $('loadT').textContent = 'Laying the causeway'; await wait(); world = new World(stage, M); $('loadT').textContent = 'Waking the runner'; await wait(); runner = new Runner(stage.scene); hunter = new Hunter(stage.scene); course = new Course(stage.scene, M, world); fx = new FX(stage.scene);
+  const t0 = performance.now(), wait = () => Arcade.paint(); await wait();
+  stage = new Stage(canvas, { fov: 56, near: 0.12, far: 6000, exposure: 1.02, aoRadius: 0.6, aoIntensity: 0.95, bloom: { strength: 0.24, radius: 0.6, threshold: 1.35 }, lens: { vignette: 0.26, grain: 0.02, fringe: 0.0009, contrast: 1.06, saturation: 1.05 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
+  sky = new Heavens(stage); const M = materials(); $('loadT').textContent = 'Laying the causeway'; await wait(); world = new World(stage, M); $('loadT').textContent = 'Waking the runner'; await wait(); runner = new Runner(stage.scene); hunter = new Hunter(stage.scene); course = new Course(stage.scene, M, world); fx = new FX(stage.scene); cloud = new GapCloud(stage.scene, sky.u.tB);
   const built = performance.now() - t0; const fit = () => stage.resize(innerWidth, innerHeight); addEventListener('resize', () => { fit(); cam.cut = true; }); fit(); if (touch) document.body.classList.add('touch'); label();
   $('start').onclick = $('again').onclick = $('restart').onclick = play; $('on').onclick = onward; $('resume').onclick = resume; $('quit').onclick = $('toMenu').onclick = menu; $('tPause').onclick = pause; for (const b of document.querySelectorAll('[data-mute]')) b.onclick = mute;
-  menu(); show('load'); idle(0); hunter.root.visible = true; for (const k in course.sets) for (const m of course.sets[k]) { m.count = 1; m.visible = true; } draw(0.016); show('menu'); requestAnimationFrame(frame);
+  menu(); show('load'); idle(0); await stage.warm(); hunter.root.visible = true; for (const k in course.sets) for (const m of course.sets[k]) { m.count = 1; m.visible = true; } draw(0.016); show('menu'); requestAnimationFrame(frame);
   window.__debug = { built, stage, world, runner, hunter, course, fx, sound, cam, H, THREE, act, pilot, menu, play, pause, resume, onward, stumble, caught, get G() { return G; }, get mode() { return mode; }, manual(v) { manual = v; },
     step(n = 1, bot = false) { manual = true; for (let i = 0; i < n; i++) { if (mode === 'play') { if (bot) pilot(); tick(1 / 60); } else if (mode === 'menu') idle(1 / 60); } }, render() { draw(1 / 60); }, view(p, l, fov = 50) { cam.roll = 0; cam.cut = true; aim(V(...p), V(...l), fov); draw(1 / 60); } };
 }
-boot().catch((e) => { console.error(e); $('loadT').textContent = 'This game needs WebGL 2. Try a recent browser with hardware acceleration on.'; });
+boot().catch((e) => { console.error(e); Arcade.fail('This game needs WebGL 2. Try a recent browser with hardware acceleration on.'); });

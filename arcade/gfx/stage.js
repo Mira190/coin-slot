@@ -8,6 +8,19 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+// ---------- exposure ----------
+// Light is unbounded, a screen is not. These keep highlights from burning out, for every game:
+//   1. lamps have a size, so a surface touching one is bright, not infinitely bright
+//      and a polished surface shows a lamp's glint at no more than GLINT_CAP
+//   2. bloom spreads at most BLOOM_CAP of light per pixel, so a blast glows without veiling the view
+//   3. a shoulder before tone mapping keeps steps between bright and brighter instead of flat white
+//   4. the lens contrast is an S-curve that never pushes a value past white
+// tools/exposure.mjs measures the result in every game.
+const GLINT_CAP = 6, BLOOM_CAP = 3.5, KNEE = 0.8, SHOULDER = 1.6;
+const patch = (src, from, to) => { if (!src.includes(from)) console.error('stage.js: three.js changed, exposure patch not applied:', from); return src.replace(from, to); };
+THREE.ShaderChunk.lights_pars_begin = patch(THREE.ShaderChunk.lights_pars_begin, '1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( pow( lightDistance, decayExponent ) + 0.25 )');
+THREE.ShaderChunk.lights_fragment_end += `\nreflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(${GLINT_CAP.toFixed(1)}));\n`;
+
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 
 const DofShader = {
@@ -51,7 +64,7 @@ const LensShader = {
       vec2 o = d * r2 * fringe * 8.0;
       vec3 c = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
       c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation);
-      c = clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0) * tint;
+      c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), (contrast - 1.0) * 2.0) * tint;
       c *= 1.0 - vignette * smoothstep(0.12, 0.62, r2);
       c = mix(c, flash.rgb, flash.a * smoothstep(0.02, 0.5, r2 + 0.08));
       c += (h(vUv * 917.0 + fract(time)) - 0.5) * grain;   // also hides banding in dark gradients
@@ -102,13 +115,19 @@ export class Stage {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), o.bloom?.strength ?? 0.35, o.bloom?.radius ?? 0.55, o.bloom?.threshold ?? 1);
     this.lens = new ShaderPass(LensShader);
     Object.entries(o.lens || {}).forEach(([k, v]) => { const u = this.lens.uniforms[k]; if (u.value && u.value.set) u.value.set(v); else u.value = v; });
-    [new RenderPass(this.scene, this.camera), this.ao, this.dof, this.bloom, new OutputPass(), this.lens].forEach((p) => c.addPass(p));
+    const hp = this.bloom.materialHighPassFilter, out = new OutputPass();
+    hp.uniforms.cap = { value: BLOOM_CAP / r.toneMappingExposure };
+    hp.fragmentShader = patch(patch(hp.fragmentShader, 'uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform float cap;'), 'vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); { float m = max(max(texel.r, texel.g), max(texel.b, 1e-4)); texel.rgb *= min(m, cap) / m; }');
+    out.material.fragmentShader = patch(out.material.fragmentShader, 'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
+      { float m = max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b) * toneMappingExposure, x = m - ${KNEE};
+        if (x > 0.0) gl_FragColor.rgb *= (${KNEE} + x / (1.0 + x / ${SHOULDER})) / m; }`);
+    [new RenderPass(this.scene, this.camera), this.ao, this.dof, this.bloom, out, this.lens].forEach((p) => c.addPass(p));
 
     const q = new URLSearchParams(location.search).get('q');
     this.locked = q !== null && TIERS[+q] !== undefined;
     this.tier = this.locked ? +q : matchMedia('(pointer: coarse)').matches ? 1 : 3;
-    this._acc = 0; this._n = -30;                        // the first frames compile shaders; don't judge them
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); o.onLost && o.onLost(); });
+    this._dts = new Float32Array(50); this._n = -30;                        // the first frames compile shaders; don't judge them
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (o.onLost) o.onLost(); else window.Arcade?.fail?.('The graphics context was lost.'); });
   }
   resize(w, h) {
     if (w) { this.w = w; this.h = h; }
@@ -124,10 +143,18 @@ export class Stage {
   adapt(dt) {
     if (this.locked || this.tier === 0 || dt > 0.25) return;
     if (++this._n <= 0) return;
-    this._acc += dt;
+    this._dts[this._n - 1] = dt;
     if (this._n < 50) return;
-    const avg = this._acc / this._n; this._acc = 0; this._n = 0;
-    if (avg > 1 / 45) { this.tier--; this._n = -20; this.resize(); }
+    const typical = this._dts.sort()[25]; this._n = 0;    // the median: a few hitches must not cost quality for good
+    if (typical > 1 / 45) { this.tier--; this._n = -20; this.resize(); }
+  }
+  // Compile every material before the first frame. Where the browser can, the work happens off the
+  // main thread, so the loading screen keeps moving; otherwise this returns straight away.
+  async warm(ms = 8000) {
+    const r = this.renderer, was = r.getRenderTarget();
+    r.setRenderTarget(this.composer.readBuffer);         // programs differ between the canvas and the HDR target
+    let done; try { done = r.compileAsync(this.scene, this.camera); } finally { r.setRenderTarget(was); }
+    await Promise.race([done, new Promise((ok) => setTimeout(ok, ms))]);
   }
   flash(a) { this.lens.uniforms.flash.value.w = a; }
   render(dt) {

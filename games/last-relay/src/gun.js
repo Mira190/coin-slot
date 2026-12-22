@@ -9,6 +9,7 @@ export function buildGun() {
   const wear = (base, hi, seed, r0) => pbr({ size: 512, bump: 0.12, height: (u, v) => noise(u, v, 256, seed) * 0.3 + fbm(u, v, 5, 2, seed) * 0.25,
     color: (u, v) => { const s = smooth(0.7, 0.86, fbm(u, v, 9, 6, seed + 2)) * 0.7 + (noise(u, v, 7, seed + 9, 190) > 0.93 ? 0.35 : 0); return lerp3(base.map((c) => c * (0.8 + 0.4 * fbm(u, v, 5, 4, seed))), hi, s); }, rough: (u, v) => r0 + fbm(u, v, 14, 4, seed + 4) * 0.3 });
   const alu = new THREE.MeshStandardMaterial({ ...wear([0.085, 0.09, 0.1], [0.36, 0.35, 0.33], 3, 0.26), metalness: 0.75, roughness: 1 });
+  const matte = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.1, roughness: 0.82 });   // sights are painted flat so lamps do not glare in them
   const poly = new THREE.MeshStandardMaterial({ ...wear([0.27, 0.235, 0.175], [0.4, 0.35, 0.27], 8, 0.5), metalness: 0.02, roughness: 1 });
   const steel = new THREE.MeshStandardMaterial({ ...wear([0.12, 0.12, 0.125], [0.5, 0.48, 0.45], 5, 0.22), metalness: 0.95, roughness: 1 });
   const fabric = pbr({ size: 512, bump: 1.1, height: (u, v) => 0.4 + Math.sin(u * 640) * Math.sin(v * 640) * 0.13 + fbm(u, v, 6, 4) * 0.4, color: (u, v) => { const c = fbm(u, v, 5, 4, 4), d = fbm(u, v, 7, 3, 9); return c > 0.56 ? [0.2, 0.19, 0.13] : d > 0.55 ? [0.1, 0.115, 0.08] : [0.145, 0.15, 0.105]; }, rough: () => 0.95 });
@@ -42,8 +43,8 @@ export function buildGun() {
   // buffer tube + stock
   c.cyl(0.0148, 0.16, alu, 0, 0.006, 0.17, 24); c.box(0.034, 0.05, 0.12, poly, 0, 0.0, 0.21, 0.01); c.box(0.03, 0.082, 0.05, poly, 0, -0.035, 0.248, 0.01, 0.22); c.box(0.036, 0.13, 0.018, pad, 0, -0.022, 0.281, 0.006, 0.06);
   // optic: body, hood, mount, turrets
-  c.box(0.03, 0.012, 0.058, alu, 0, 0.049, -0.03, 0.003); c.box(0.036, 0.01, 0.046, alu, 0, 0.0585, -0.03, 0.003);
-  for (const s of [-1, 1]) c.box(0.0045, 0.046, 0.04, alu, s * 0.0218, 0.083, -0.034, 0.002); c.box(0.048, 0.0048, 0.044, alu, 0, 0.1062, -0.034, 0.002); c.box(0.012, 0.012, 0.012, steel, 0.026, 0.066, -0.016, 0.003); c.cyl(0.005, 0.012, steel, 0, 0.0585, -0.006, 14);
+  c.box(0.03, 0.012, 0.058, matte, 0, 0.049, -0.03, 0.003); c.box(0.036, 0.01, 0.046, matte, 0, 0.0585, -0.03, 0.003);
+  for (const s of [-1, 1]) c.box(0.0045, 0.046, 0.04, matte, s * 0.0218, 0.083, -0.034, 0.002); c.box(0.048, 0.0048, 0.044, matte, 0, 0.1062, -0.034, 0.002); c.box(0.012, 0.012, 0.012, steel, 0.026, 0.066, -0.016, 0.003); c.cyl(0.005, 0.012, steel, 0, 0.0585, -0.006, 14);
   // folded front sight
   c.box(0.02, 0.008, 0.028, alu, 0, 0.046, -0.335, 0.002);
   c.done(gun);

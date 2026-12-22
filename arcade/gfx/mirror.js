@@ -61,9 +61,11 @@ export function wet(material, mirror, { mask = 'return 1.0;', ripple = 'return v
           vec2 uv = vMir.xy / vMir.w + wn.xz * ${distort.toFixed(3)};
           float fr = ${f0.toFixed(3)} + (1.0 - ${f0.toFixed(3)}) * pow(1.0 - clamp(dot(wn, vd), 0.0, 1.0), 5.0);
           float lod = roughnessFactor * ${blur.toFixed(2)};
-          vec3 mr = min(textureLod(tMirror, clamp(uv, 0.002, 0.998), lod).rgb, vec3(20.0));
+          vec3 mr = min(textureLod(tMirror, clamp(uv, 0.002, 0.998), lod).rgb, vec3(6.0));
+          // low quality has no mirror, and the environment map does not know what stands in the way of the sky
+          { vec3 sky = reflectedLight.indirectSpecular, kept = min(sky * (1.0 - 0.75 * wetK), vec3(0.25)); outgoingLight -= (sky - kept + max(reflectedLight.directSpecular - 0.5, 0.0)) * (1.0 - mirrorOn); }
           float k = mirrorOn * ${strength.toFixed(3)} * (1.0 - smoothstep(0.45, 0.8, roughnessFactor));
-          outgoingLight -= (reflectedLight.indirectSpecular + max(reflectedLight.directSpecular - 3.0, 0.0)) * k;      // the mirror replaces the environment map
+          outgoingLight -= (reflectedLight.indirectSpecular + max(reflectedLight.directSpecular - 1.5, 0.0)) * k;      // the mirror replaces the environment map
           outgoingLight = mix(outgoingLight, outgoingLight * (1.0 - fr) + mr * fr, k); }
         #include <opaque_fragment>`);
   };

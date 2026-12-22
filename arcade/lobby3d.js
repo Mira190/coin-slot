@@ -13,11 +13,14 @@ const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 const easeInOut = (t) => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
 const mq = (q) => window.matchMedia(q).matches;
 
+// the font stylesheet loads without blocking the page, so wait for it before drawing text
+const fontSheet = () => new Promise((r) => { const l = document.querySelector('link[rel=stylesheet][media=print]'); if (!l) return r(); l.addEventListener('load', r); l.addEventListener('error', r); });
+
 export async function start(L) {
   const phone = mq('(max-width: 700px)') || mq('(pointer: coarse)');
   let lite = phone;
   const MAX_DPR = phone ? 1.5 : 1.75;   // ponytail: fixed caps; adaptive drop below handles slow laptops
-  try { await Promise.race([document.fonts.load('400 80px Bungee'), new Promise((r) => setTimeout(r, 1500))]); } catch (e) { /* ignore */ }
+  try { await Promise.race([fontSheet().then(() => document.fonts.load('400 80px Bungee')), new Promise((r) => setTimeout(r, 1500))]); } catch (e) { /* ignore */ }
 
   // ---------------------------------------------------------------- shared assets
   const texCache = new Map();

@@ -112,16 +112,17 @@
   // ---------- 3D view ----------
   const gl = $('#gl'), root = document.documentElement;
   let view3 = null, booting = false, lastState = null;
-  function goFlat() { view3 = null; booting = false; root.classList.remove('is-3d'); root.classList.add('is-flat'); fit(); if (state === 'ready') setState('ready'); }
+  const ready = () => { booting = false; document.body.dataset.mode = 'play'; if (state === 'ready') setState('ready'); };   // drops the loading screen
+  function goFlat() { view3 = null; root.classList.remove('is-3d'); root.classList.add('is-flat'); fit(); ready(); }
   async function load3D(def) {
     try {
+      await Arcade.paint();
       const mod = await import(new URL('../games/' + def.id + '/src/view.js', HERE).href);
       const v = await mod.default(gl, { host: cur.host, def, onLost: goFlat });
       if (!cur || cur.def !== def) return;
       view3 = v; root.classList.add('is-3d'); fit();
-      v.update(cur.inst.state(), 0, now()); v.stage.render(0);   // compile shaders before the player can start
-      booting = false; if (state === 'ready') setState('ready');
-      requestAnimationFrame(() => gl.classList.add('on'));
+      v.update(cur.inst.state(), 0, now()); await v.stage.warm(); v.stage.render(0);   // compile shaders before the player can start
+      gl.classList.add('on'); ready();
     } catch (e) { console.warn('3D view unavailable, using the flat screen:', e); goFlat(); }
   }
   const hudEl = $('#hud'), floatEl = $('#floats'), bannerEl = $('#banner');
@@ -315,7 +316,7 @@
     if (!cur) return;
     const d = cur.def;
     if (view3) {
-      const w = Math.max(1, area.clientWidth), h = Math.max(1, area.clientHeight), narrow = w < 760;
+      const w = Math.max(1, area.clientWidth), h = Math.max(1, area.clientHeight), narrow = w < 760 && h > w * 0.9;   // a phone held sideways is short, not narrow
       const bar = $('.bar').offsetHeight;
       if (resize) view3.stage.resize(w, h);
       // menus sit on the left (or the bottom on phones); the scene slides over to make room for them

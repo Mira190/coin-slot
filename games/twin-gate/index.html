@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{--ink:#efece2;--dim:#b3b8ae;--enamel:#ece6d3;--jade:#5fe8ae;--neon:#ff6a4a;--line:rgba(239,236,226,.24);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -25,11 +25,8 @@ button.go:hover{background:#fff}
 .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:flex-end;gap:20px;padding:calc(24px + var(--st)) calc(clamp(20px,5vw,72px) + var(--sr)) calc(clamp(24px,6vh,60px) + var(--sb)) calc(clamp(20px,5vw,72px) + var(--sl));opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s .4s;overflow:auto;background:linear-gradient(80deg,rgba(7,11,9,.94),rgba(7,11,9,.76) 30%,rgba(7,11,9,0) 58%)}
 .screen>*{max-width:470px}
 .screen>:first-child{margin-top:auto}
-[data-mode=load] #load,[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible;transition-delay:0s}
+[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible;transition-delay:0s}
 #pause,#end{background:linear-gradient(75deg,rgba(7,11,9,.95),rgba(7,11,9,.72) 50%,rgba(7,11,9,.3))}
-#load{background:#0d1210;gap:12px;z-index:11}
-#load i{display:block;width:100%;height:2px;background:linear-gradient(90deg,transparent,var(--jade),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:sl 1.5s linear infinite}
-@keyframes sl{from{background-position:-70% 0}to{background-position:170% 0}}
 h1{font-weight:500;font-size:clamp(60px,9.4vw,116px);line-height:.88;margin:0 0 2px -.05em;letter-spacing:-.035em}
 h2{font-weight:500;font-size:clamp(40px,6vw,66px);line-height:.95;margin:0;letter-spacing:-.025em}
 p{margin:0;color:#d6d8cd;max-width:40ch;text-wrap:pretty}
@@ -73,8 +70,48 @@ body.touch #hint{top:calc(76px + var(--st));font-size:17px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<!-- preload -->
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.core.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/GTAOPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/GTAOShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/PoissonDenoiseShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/math/SimplexNoise.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="../../arcade/gfx/kit.js">
+<link rel="modulepreload" href="src/world.js">
+<link rel="modulepreload" href="src/device.js">
+<link rel="modulepreload" href="src/gateview.js">
+<link rel="modulepreload" href="src/effects.js">
+<link rel="modulepreload" href="src/audio.js">
+<link rel="modulepreload" href="src/lit.js">
+<link rel="modulepreload" href="src/gates.js">
+<link rel="modulepreload" href="src/physics.js">
+<link rel="modulepreload" href="src/sim.js">
+<link rel="modulepreload" href="src/level.js">
+<link rel="modulepreload" href="src/bot.js">
+<link rel="modulepreload" href="../../arcade/gfx/stage.js">
+<link rel="modulepreload" href="../../arcade/gfx/mirror.js">
+<link rel="modulepreload" href="src/fields.js">
+<link rel="modulepreload" href="src/materials.js">
+<!-- /preload -->
+<link rel="stylesheet" href="../../arcade/loader.css">
 </head>
 <body data-mode="load">
+<div id="load" class="ld" style='--c:#33413b;--a:var(--jade);--at:64% 50%;--ld-font:500 clamp(30px,5vw,46px)/1.1 Jost,sans-serif'><img src="poster.webp" alt="" fetchpriority="high" decoding="sync"><div class="ld-t"><b class="ld-n">Twin Gate</b><span id="loadT" role="status">Letting the water settle</span><i></i></div></div>
+<script src="../../arcade/loader.js"></script>
 <canvas id="gl" aria-label="Twin Gate game view"></canvas>
 <div id="fade"></div>
 <div id="hud" aria-hidden="true">
@@ -102,7 +139,6 @@ body.touch #hint{top:calc(76px + var(--st));font-size:17px}
   <h2>The tide is in</h2><p id="endP"></p><dl id="stats"></dl>
   <div class="row"><button class="go" id="again">Go again</button><button id="toMenu">Main menu</button><a class="btn" href="../../">All games</a></div>
 </section>
-<div id="load" class="screen"><span id="loadT" role="status">Letting the water settle</span><i></i></div>
 <script src="../../arcade/page.js" data-game="twin-gate" data-back="none"></script>
 <script type="module" src="src/main.js"></script>
 </body>

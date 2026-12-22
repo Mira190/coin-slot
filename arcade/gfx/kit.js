@@ -18,8 +18,12 @@ const at = (x, y, s) => R[(x * 374761 + y * 668265 + s * 9277) & 65535];
 export function noise(u, v, f, s = 0, fy = f) {
   const x = u * f, y = v * fy, x0 = Math.floor(x), y0 = Math.floor(y);
   let a = x - x0, b = y - y0; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b);
-  const m = (n, k) => ((n % k) + k) % k, xa = m(x0, f), xb = m(x0 + 1, f), ya = m(y0, fy), yb = m(y0 + 1, fy);
-  return mix(mix(at(xa, ya, s), at(xb, ya, s), a), mix(at(xa, yb, s), at(xb, yb, s), a), b);
+  // written out flat: textures call this millions of times while a game loads
+  let xa = x0 % f, ya = y0 % fy; if (xa < 0) xa += f; if (ya < 0) ya += fy;
+  let xb = xa + 1, yb = ya + 1; if (xb >= f) xb -= f; if (yb >= fy) yb -= fy;
+  const X = xa * 374761, X1 = xb * 374761, Y = ya * 668265 + s * 9277, Y1 = yb * 668265 + s * 9277;
+  const p = R[(X + Y) & 65535], q = R[(X + Y1) & 65535], t = p + (R[(X1 + Y) & 65535] - p) * a;
+  return t + (q + (R[(X1 + Y1) & 65535] - q) * a - t) * b;
 }
 export function fbm(u, v, f, oct = 5, s = 0, fy = f) {
   let t = 0, a = 0.5, n = 0;
@@ -28,12 +32,16 @@ export function fbm(u, v, f, oct = 5, s = 0, fy = f) {
 }
 // cellular distance: 0 at feature points, ~1 at cell borders; also returns the cell's random id
 export function cells(u, v, f, s = 0) {
-  const x = u * f, y = v * f, x0 = Math.floor(x), y0 = Math.floor(y); let d1 = 9, d2 = 9, id = 0;
-  const m = (n) => ((n % f) + f) % f;
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    const cx = m(x0 + i), cy = m(y0 + j), px = x0 + i + at(cx, cy, s), py = y0 + j + at(cx, cy, s + 7);
-    const d = Math.hypot(px - x, py - y); if (d < d1) { d2 = d1; d1 = d; id = at(cx, cy, s + 13); } else if (d < d2) d2 = d;
+  const x = u * f, y = v * f, x0 = Math.floor(x), y0 = Math.floor(y); let d1 = 81, d2 = 81, id = 0;
+  for (let j = -1; j <= 1; j++) {
+    let cy = (y0 + j) % f; if (cy < 0) cy += f;
+    for (let i = -1; i <= 1; i++) {
+      let cx = (x0 + i) % f; if (cx < 0) cx += f;
+      const k = cx * 374761 + cy * 668265 + s * 9277, dx = x0 + i + R[k & 65535] - x, dy = y0 + j + R[(k + 64939) & 65535] - y, d = dx * dx + dy * dy;
+      if (d < d1) { d2 = d1; d1 = d; id = R[(k + 120601) & 65535]; } else if (d < d2) d2 = d;
+    }
   }
+  d1 = Math.sqrt(d1); d2 = Math.sqrt(d2);
   return { d1, d2, edge: d2 - d1, id };
 }
 
@@ -53,7 +61,7 @@ export function pbr({ size = 512, height, color, rough, bump = 2, repeat = [1, 1
   const k = bump * N / 128;
   out.normalMap = mk((d, i, x, y) => {
     const dx = (H[y * N + (x + 1) % N] - H[y * N + (x + N - 1) % N]) * k, dy = (H[((y + 1) % N) * N + x] - H[((y + N - 1) % N) * N + x]) * k;
-    const l = 1 / Math.hypot(dx, dy, 1); d[i] = (-dx * l * 0.5 + 0.5) * 255; d[i + 1] = (-dy * l * 0.5 + 0.5) * 255; d[i + 2] = (l * 0.5 + 0.5) * 255;
+    const l = 1 / Math.sqrt(dx * dx + dy * dy + 1); d[i] = (-dx * l * 0.5 + 0.5) * 255; d[i + 1] = (-dy * l * 0.5 + 0.5) * 255; d[i + 2] = (l * 0.5 + 0.5) * 255;
   });
   if (color) out.map = mk((d, i, x, y) => { const c = color((x + 0.5) / N, (y + 0.5) / N, H[y * N + x]); d[i] = clamp(c[0]) * 255; d[i + 1] = clamp(c[1]) * 255; d[i + 2] = clamp(c[2]) * 255; }, true);
   if (rough) out.roughnessMap = mk((d, i, x, y) => { d[i] = d[i + 1] = d[i + 2] = clamp(rough((x + 0.5) / N, (y + 0.5) / N, H[y * N + x])) * 255; });

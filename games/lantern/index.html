@@ -6,17 +6,44 @@
 <title>Lantern Drift · Coin Slot</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=IBM+Plex+Mono:wght@500;600&family=Rubik:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=IBM+Plex+Mono:wght@500;600&family=Rubik:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="../../arcade/arcade.css">
+<link rel="stylesheet" href="../../arcade/loader.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
 } }
 </script>
+<!-- preload -->
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.core.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/GTAOPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/GTAOShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/PoissonDenoiseShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/math/SimplexNoise.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="src/view.js">
+<link rel="modulepreload" href="../../arcade/gfx/kit.js">
+<link rel="modulepreload" href="../../arcade/gfx/mirror.js">
+<link rel="modulepreload" href="../../arcade/gfx/stage.js">
+<!-- /preload -->
 </head>
-<body class="cabinet">
+<body class="cabinet" data-mode="load">
+<div id="load" class="ld" style='--c:#2b3c5c;--a:#ffb35c;--at:35% 50%;--ld-font:400 clamp(26px,4.4vw,40px)/1.15 Bungee,sans-serif'><img src="poster.webp" alt="" fetchpriority="high" decoding="sync"><div class="ld-t"><b class="ld-n">Lantern</b><span id="loadT" role="status">Setting the scene</span><i></i></div></div>
+<script src="../../arcade/loader.js"></script>
 <script src="../../arcade/registry.js"></script>
 <script src="game.js"></script>
 <script src="../../arcade/cabinet.js"></script>

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600&family=Saira+Stencil+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600&family=Saira+Stencil+One&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{--paper:#e9e5d9;--ink:#15232f;--soft:#52606b;--rule:#c3beb0;--crew:#1d5fa8;--board:#b8341f;--signal:#e8a817;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -41,8 +41,6 @@ dl{margin:0}.keys{display:grid;grid-template-columns:1fr 1fr;gap:0 22px;font-siz
 #res{display:flex;align-items:baseline;gap:12px;font-size:52px;line-height:1}#res .a{color:var(--crew)}#res .b{color:var(--board)}#res small{font:500 15px/1.3 "Saira Semi Condensed",sans-serif;color:var(--soft);margin-left:auto;text-align:right}
 label.s{display:flex;align-items:center;justify-content:space-between;gap:14px;color:var(--soft)}input[type=range]{accent-color:var(--ink);width:190px;height:44px;margin:0}
 body.touch .pc,body:not(.touch) .tc{display:none}
-#load{position:fixed;inset:0;z-index:20;background:#13304a;color:#e9e5d9;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:calc(28px + var(--st)) calc(28px + var(--sr)) calc(28px + var(--sb)) calc(28px + var(--sl));transition:opacity .4s,visibility .4s}
-body:not([data-mode=load]) #load{opacity:0;visibility:hidden}#load b{font-size:30px}#load i{display:block;height:3px;background:rgba(233,229,217,.2)}#load i::after{content:"";display:block;height:100%;width:var(--k,6%);background:var(--signal);transition:width .3s}
 /* HUD */
 #hud{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .25s;color:#fff;text-shadow:0 1px 2px rgba(6,16,26,.75),0 0 10px rgba(6,16,26,.45)}
 [data-mode=play] #hud{opacity:1}[data-mode=play]:not(.touch) #gl{cursor:none}
@@ -77,8 +75,50 @@ body.touch #arm{bottom:calc(18px + var(--sb));right:calc(22px + var(--sr))}body.
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<!-- preload -->
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.core.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/GTAOPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/GTAOShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/PoissonDenoiseShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/math/SimplexNoise.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="../../arcade/gfx/kit.js">
+<link rel="modulepreload" href="src/mats.js">
+<link rel="modulepreload" href="src/sea.js">
+<link rel="modulepreload" href="src/gi.js">
+<link rel="modulepreload" href="src/ship.js">
+<link rel="modulepreload" href="src/body.js">
+<link rel="modulepreload" href="src/guns.js">
+<link rel="modulepreload" href="src/view.js">
+<link rel="modulepreload" href="src/physics.js">
+<link rel="modulepreload" href="src/layout.js">
+<link rel="modulepreload" href="src/match.js">
+<link rel="modulepreload" href="src/fx.js">
+<link rel="modulepreload" href="src/audio.js">
+<link rel="modulepreload" href="../../arcade/gfx/stage.js">
+<link rel="modulepreload" href="src/parts.js">
+<link rel="modulepreload" href="src/sdf.js">
+<link rel="modulepreload" href="src/rig.js">
+<link rel="modulepreload" href="src/bots.js">
+<!-- /preload -->
+<link rel="stylesheet" href="../../arcade/loader.css">
 </head>
 <body data-mode="load">
+<div id="load" class="ld" style='--c:#2a5878;--a:var(--signal);--at:42% 50%;--ld-font:400 clamp(30px,5vw,46px)/1.1 "Saira Stencil One",sans-serif'><img src="poster.webp" alt="" fetchpriority="high" decoding="sync"><div class="ld-t"><b class="ld-n">Cargo Deck</b><span id="loadT" role="status">Laying the deck</span><i></i></div></div>
+<script src="../../arcade/loader.js"></script>
 <canvas id="gl" aria-label="Cargo Deck game view"></canvas>
 <div id="hud" aria-hidden="true">
   <div id="hurt"></div><div id="tags"></div>
@@ -114,7 +154,6 @@ body.touch #arm{bottom:calc(18px + var(--sb));right:calc(22px + var(--sr))}body.
   <table id="tally"></table>
   <div class="row"><button class="go" id="again">Go again</button><button id="toMenu">Main menu</button></div>
 </section>
-<div id="load"><b class="st">Cargo Deck</b><span id="loadT" role="status">Laying the deck</span><i id="loadB"></i></div>
 <script src="../../arcade/page.js" data-game="cargo-deck" data-back="none"></script>
 <script type="module" src="src/main.js"></script>
 </body>

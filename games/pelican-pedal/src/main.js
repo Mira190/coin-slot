@@ -142,18 +142,18 @@ function bind() {
 }
 
 async function boot() {
-  const T = {}, t0 = performance.now(), lap = (n) => { T[n] = Math.round(performance.now() - t0); }, wait = (s) => { $('loadT').textContent = s; return new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); }); };
+  const T = {}, t0 = performance.now(), lap = (n) => { T[n] = Math.round(performance.now() - t0); }, wait = (s) => { $('loadT').textContent = s; return Arcade.paint(); };
   if (touch) document.body.classList.add('touch'); $('falls').innerHTML = '<svg viewBox="0 0 20 20"><path d="M17 2C9 2 4 7 4 13l-2 5 1.5.6 1.8-3.4C12 15.500 17 10 17 2Z"/></svg>'.repeat(3); canvas.tabIndex = -1;
   await wait('Laying the boards');
-  stage = new Stage(canvas, { fov: 50, near: 0.08, far: 4000, exposure: 0.92, aoRadius: 0.35, bloom: { strength: 0.16, radius: 0.55, threshold: 1.5 }, lens: { vignette: 0.2, grain: 0.012, fringe: 0.0003, contrast: 1.05, saturation: 1.05 }, onLost: () => { $('loadT').textContent = 'The graphics context was lost. Reload to continue.'; show('load'); } });
+  stage = new Stage(canvas, { fov: 50, near: 0.08, far: 4000, exposure: 0.92, aoRadius: 0.35, bloom: { strength: 0.16, radius: 0.55, threshold: 1.5 }, lens: { vignette: 0.2, grain: 0.012, fringe: 0.0003, contrast: 1.05, saturation: 1.05 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
   sky = buildSky(stage); sea = buildSea(stage); deck = buildDeck(stage); lap('deck'); await wait('Oiling the chain');
   bike = new Bike(); lap('bike'); pel = new Pelican(); pel.root.position.copy(BG.saddle); bike.frame.add(pel.root); stage.scene.add(bike.group); lap('pelican'); await wait('Hanging the bunting');
   M = materials(); lap('materials'); gulls = new Gulls(stage.scene, M); world = buildWorld(stage, M, gulls); lap('world'); buildThings(); fx = new FX(stage.scene, pel.wings.w.geometry, pel.M.covert); deck.mirror.hide.push(fx.pts, sea.mesh, ...world.hide);
-  game = new Game(on); const fit = () => { stage.resize(innerWidth, innerHeight); cam.init = false; }; addEventListener('resize', fit); fit(); bind(); await wait('Waking the gulls');
+  game = new Game(on); const fit = () => { stage.resize(innerWidth, innerHeight); cam.init = false; }; addEventListener('resize', fit); fit(); bind(); await wait('Waking the gulls'); await stage.warm();
   menu(); for (let i = 0; i < 30; i++) tick(1 / 60); draw(1 / 60); lap('first'); requestAnimationFrame(frame);
   window.__debug = { T, stage, world, pel, bike, fx, gulls, sound, inp, keys, get G() { return game; }, get mode() { return mode; }, play, pause, resume, menu, results,
     step(n = 1, bot) { manual = true; for (let i = 0; i < n; i++) { tick(1 / 60, typeof bot === 'function' ? bot(game) : undefined); fx.update(1 / 60, 720); if (mode === 'play') gulls.update(1 / 60, clock); camera(1 / 60); } }, render() { manual = true; draw(1 / 60); }, auto() { manual = false; last = 0; },
     view(p, l, f = 50) { manual = true; const c = stage.camera; c.clearViewOffset(); c.position.set(...p); c.lookAt(...l); c.fov = f; c.updateProjectionMatrix(); c.updateMatrixWorld(); draw(1 / 60, true); },
     near(s, lat, y, s2, lat2, y2, f) { const a = at(game.s + s, lat, {}), b = at(game.s + s2, lat2, {}); this.view([a.x, y, a.z], [b.x, y2, b.z], f); }, hud(v) { $('hud').style.visibility = v ? '' : 'hidden'; } };
 }
-boot().catch((e) => { console.error(e); $('loadT').textContent = 'This game needs WebGL 2. Try a recent browser with hardware acceleration on.'; });
+boot().catch((e) => { console.error(e); Arcade.fail('This game needs WebGL 2. Try a recent browser with hardware acceleration on.'); });

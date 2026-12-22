@@ -25,3 +25,17 @@ export class FX {
     this.dust.update(dt, h, cam.fov); this.lit.update(dt, h, cam.fov);
   }
 }
+// Cloud welling up in every break of the causeway: three stacked sheets, solid at the bottom, so a fall ends in cloud.
+const SHEETS = [[-1.5, 0.3], [-2.0, 0.6], [-2.5, 1]], GAPS = 6;
+export class GapCloud {
+  constructor(scene, noise) {
+    const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(8.6, 4.3, 24, 1).rotateX(-Math.PI / 2); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv;
+    this.at = new THREE.InstancedBufferAttribute(new Float32Array(GAPS * 9), 3); g.setAttribute('at', this.at); g.instanceCount = 0; this.g = g;
+    this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { tB: noise, t: { value: 0 } },
+      vertexShader: `attribute vec3 at; varying vec2 u, w; varying float a; ${ROUTE} void main(){ u = uv * 2.0 - 1.0; a = at.z; vec3 p = position + vec3(0.0, at.y, at.x); w = p.xz + at.y * 3.7; p.xy += route(p.z); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+      fragmentShader: `uniform sampler2D tB; uniform float t; varying vec2 u, w; varying float a; void main(){ float n = texture2D(tB, w * vec2(0.16, 0.2) + vec2(t * 0.02, t * 0.008)).r, f = texture2D(tB, w * 0.42 - t * 0.016).g, d = clamp((n * 0.6 + f * 0.4 - 0.5) * 1.9 + 0.5, 0.0, 1.0);
+        float e = smoothstep(1.0, 0.7, abs(u.x) + (d - 0.5) * 0.2) * smoothstep(1.0, 0.75, abs(u.y)), k = a > 0.9 ? 1.0 : smoothstep(0.2, 0.8, d); gl_FragColor = vec4(mix(vec3(0.24, 0.23, 0.33), vec3(0.74, 0.57, 0.48), smoothstep(0.1, 0.95, d + u.x * 0.15)), a * k * e); }` });
+    const o = new THREE.Mesh(g, this.m); o.frustumCulled = false; o.renderOrder = 5; o.userData.noAO = true; scene.add(o);
+  }
+  update(t, s, rows) { let n = 0; for (const r of rows) if (r.kind === 'gap' && r.s > s - 8 && n < GAPS) { SHEETS.forEach(([y, a], i) => this.at.setXYZ(n * 3 + (2 - i), -r.s, y, a)); n++; } this.g.instanceCount = n * 3; this.at.needsUpdate = true; this.m.uniforms.t.value = t; }
+}

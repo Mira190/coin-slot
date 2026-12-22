@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{--ink:#fbf3e6;--dim:#d9cbbb;--gold:#f2b95c;--deep:#1d1622;--line:rgba(251,243,230,.3);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -25,11 +25,8 @@ button.go:hover{background:#ffd18a;border-color:#ffd18a}
 #gl:focus-visible{outline:none}
 .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:center;gap:20px;padding:calc(24px + var(--st)) calc(clamp(20px,6vw,92px) + var(--sr)) calc(24px + var(--sb)) calc(clamp(20px,6vw,92px) + var(--sl));opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s;overflow:auto;background:linear-gradient(90deg,rgba(29,22,34,.82),rgba(29,22,34,.55) 32%,rgba(29,22,34,0) 62%)}
 .screen>*{max-width:460px}
-[data-mode=load] #load,[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible}
+[data-mode=menu] #menu,[data-mode=pause] #pause,[data-mode=end] #end{opacity:1;visibility:visible}
 #pause,#end{background:linear-gradient(90deg,rgba(29,22,34,.9),rgba(29,22,34,.66) 42%,rgba(29,22,34,.12) 80%)}
-#load{background:var(--deep);justify-content:flex-end;gap:14px;transition:opacity .7s,visibility .7s}
-#load i{display:block;height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:sl 1.6s linear infinite}
-@keyframes sl{from{background-position:-70% 0}to{background-position:170% 0}}
 h1{font-size:clamp(56px,8.4vw,112px);line-height:.95;margin:0 0 0 -.04em;letter-spacing:-.01em}
 h2{font-size:clamp(40px,5.6vw,66px);line-height:1;margin:0}
 p{margin:0;max-width:40ch;color:#eee2d2;font-size:20px}
@@ -65,8 +62,46 @@ body.touch .pc,body:not(.touch) .tc{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<!-- preload -->
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.core.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/GTAOPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/GTAOShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/PoissonDenoiseShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/math/SimplexNoise.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="../../arcade/gfx/kit.js">
+<link rel="modulepreload" href="src/air.js">
+<link rel="modulepreload" href="src/sky.js">
+<link rel="modulepreload" href="src/materials.js">
+<link rel="modulepreload" href="src/world.js">
+<link rel="modulepreload" href="src/runner.js">
+<link rel="modulepreload" href="src/hunter.js">
+<link rel="modulepreload" href="src/course.js">
+<link rel="modulepreload" href="src/fx.js">
+<link rel="modulepreload" href="src/audio.js">
+<link rel="modulepreload" href="../../arcade/gfx/stage.js">
+<link rel="modulepreload" href="src/util.js">
+<link rel="modulepreload" href="src/parts.js">
+<link rel="modulepreload" href="src/cloth.js">
+<!-- /preload -->
+<link rel="stylesheet" href="../../arcade/loader.css">
 </head>
 <body data-mode="load">
+<div id="load" class="ld" style='--c:#8a6a5c;--a:var(--gold);--at:42% 50%;--ld-font:500 clamp(32px,5vw,50px)/1.1 "Alegreya Sans",Georgia,serif'><img src="poster.webp" alt="" fetchpriority="high" decoding="sync"><div class="ld-t"><b class="ld-n">Cloudspire</b><span id="loadT" role="status">Waiting for sunrise</span><i></i></div></div>
+<script src="../../arcade/loader.js"></script>
 <canvas id="gl" tabindex="-1" aria-label="Cloudspire game view"></canvas>
 <div id="hud" aria-hidden="true">
   <div id="dread"></div>
@@ -91,7 +126,6 @@ body.touch .pc,body:not(.touch) .tc{display:none}
   <h2 id="endT"></h2><p id="endP"></p><dl id="stats"></dl>
   <div class="row"><button class="go" id="on" hidden>Run on</button><button class="go" id="again">Run again</button><button id="toMenu">Main menu</button></div>
 </section>
-<div id="load" class="screen"><span id="loadT" role="status">Waiting for sunrise</span><i></i></div>
 <script src="../../arcade/page.js" data-game="cloudspire" data-back="none"></script>
 <script type="module" src="src/main.js"></script>
 </body>

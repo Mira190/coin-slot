@@ -195,7 +195,7 @@ function solve(i, withToken = true) {
   for (let n = 0; n < 900 && mode !== 'end'; n++) update(1 / 60); return { level: LEVELS[i].id, won: mode === 'end', turns, par: LEVELS[i].par, star: !!st.g, log: log.join(' ') };
 }
 const settleWalk = () => { for (let n = 0; n < 1500 && (man.walk || busy()) && !over; n++) update(1 / 60); };
-label(); snd.muted = save.muted; view.resize(innerWidth, innerHeight); load(Math.max(0, LEVELS.findIndex((l) => !save.done[l.id]))); menu(); view.snap(); update(1 / 60);
+await Arcade.paint(); label(); snd.muted = save.muted; view.resize(innerWidth, innerHeight); load(Math.max(0, LEVELS.findIndex((l) => !save.done[l.id]))); $('loadT').textContent = 'Warming up'; await Arcade.paint(); await stage.warm(); menu(); view.snap(); update(1 / 60); render();
 window.__hold = navigator.webdriver;                                               // automated runs step the clock themselves
 window.__debug = { play: (i = 0) => { window.__hold = true; play(i); view.snap(); }, step, render, view(pos, target, zoom = 1) { window.__hold = true; view.zoom = zoom; if (pos) view.pan = [pos[0], pos[1]]; view.place(); }, solve: (i, t) => { window.__hold = true; return solve(i, t); }, solveAll: () => { window.__hold = true; return LEVELS.map((_, i) => solve(i)); }, turnTo: (v, i = 0) => { world.v[i] = v; const ns = F.mech(L, st, i, val(i, v)); if (ns) st = ns; world.pose(); world.light(true); }, go, tap: (name) => { const t = L.key.get(name); press(9, ...tileAt(t)); release(9, ...tileAt(t)); }, tile: (n) => L.key.get(n), dragCrank, undo, pause, resume, menu, hint, press, move, release, F, LEVELS, stage, cam: view, man, get state() { return { mode, st, turns, route, v: world.v, tier: stage.tier }; }, get world() { return world; }, get L() { return L; } };
-document.fonts?.ready.then(() => {}); requestAnimationFrame(frame);
+requestAnimationFrame(frame);

@@ -102,7 +102,7 @@ function road(T, S, mirror) {
       .replace('#include <opaque_fragment>', `
         { vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz), vd = normalize(cameraPosition - vWp); vec4 mp = mirrorMat * vec4(vWp + vec3(0.0, 2.0 * (uPlane - vWp.y), 0.0), 1.0); vec2 mu = mp.xy / mp.w + nw.xz * 0.1;
           float fr = 0.03 + 0.97 * pow(1.0 - clamp(dot(nw, vd), 0.0, 1.0), 5.0); vec3 mr = min(textureLod(tMirror, clamp(mu, 0.002, 0.998), 0.7).rgb, vec3(9.0)), mb = min(textureLod(tMirror, clamp(mu, 0.002, 0.998), 5.0).rgb, vec3(5.0));
-          float k = mirrorOn * wetK; outgoingLight -= (reflectedLight.indirectSpecular + max(reflectedLight.directSpecular - 4.0, 0.0)) * k; outgoingLight = mix(outgoingLight, outgoingLight * (1.0 - fr) + mr * fr, k); outgoingLight += mb * mirrorOn * (1.0 - wetK) * damp * (1.0 - cov) * 0.16 * pow(1.0 - clamp(vd.y, 0.0, 1.0), 6.0); }
+          outgoingLight -= (reflectedLight.indirectSpecular * 0.4 + max(reflectedLight.directSpecular - 1.0, 0.0)) * wetK * (1.0 - mirrorOn); float k = mirrorOn * wetK; outgoingLight -= (reflectedLight.indirectSpecular + max(reflectedLight.directSpecular - 4.0, 0.0)) * k; outgoingLight = mix(outgoingLight, outgoingLight * (1.0 - fr) + mr * fr, k); outgoingLight += mb * mirrorOn * (1.0 - wetK) * damp * (1.0 - cov) * 0.16 * pow(1.0 - clamp(vd.y, 0.0, 1.0), 6.0); }
         #include <opaque_fragment>`);
   };
   const o = new THREE.Mesh(g, m); o.receiveShadow = true; o.userData.plane = py; return o;

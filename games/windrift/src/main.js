@@ -110,11 +110,11 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { keys[e.code] = false; }); addEventListener('blur', pause); document.addEventListener('visibilitychange', () => document.hidden && pause()); addEventListener('contextmenu', (e) => { if (mode === 'play') e.preventDefault(); });
 
 async function boot() {
-  const wait = (m) => { if (m) $('loadT').textContent = m; return new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); }); }; await wait();
-  stage = new Stage(canvas, { fov: 54, near: 0.25, far: 2600, exposure: 1.08, aoRadius: 0.8, aoIntensity: 0.95, bloom: { strength: 0.3, radius: 0.65, threshold: 1.6 }, lens: { vignette: 0.26, grain: 0.02, fringe: 0.0009, contrast: 1.06, saturation: 1.06 }, onLost: () => { $('loadT').textContent = 'The graphics context was lost. Reload to continue.'; show('load'); } });
-  try { await Promise.race([Promise.all([document.fonts.load('600 40px Archivo'), document.fonts.load('700 40px Archivo')]), new Promise((r) => setTimeout(r, 1500))]); } catch (e) { /* system font instead */ }
+  const wait = (m) => { if (m) $('loadT').textContent = m; return Arcade.paint(); }; await wait();
+  stage = new Stage(canvas, { fov: 54, near: 0.25, far: 2600, exposure: 1.08, aoRadius: 0.8, aoIntensity: 0.95, bloom: { strength: 0.3, radius: 0.65, threshold: 1.6 }, lens: { vignette: 0.26, grain: 0.02, fringe: 0.0009, contrast: 1.06, saturation: 1.06 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
+  await Arcade.fonts(['600 40px Archivo', '700 40px Archivo']);
   world = buildWorld(stage, T, stage.tier < 2); await wait('Rolling out the cars'); cars = buildCars(world.S, 5); cars.show(false); cars.add(stage.scene); world.bake(); cars.show(true); fx = new FX(stage.scene, T); world.mirror.hide.push(fx.points);
-  const fit = () => stage.resize(innerWidth, innerHeight); addEventListener('resize', fit); fit(); if (coarse) touchControls(); else addEventListener('touchstart', touchControls, { once: true, passive: true }); await wait('Warming up'); fresh(); poseCars(1, 0);
+  const fit = () => stage.resize(innerWidth, innerHeight); addEventListener('resize', fit); fit(); if (coarse) touchControls(); else addEventListener('touchstart', touchControls, { once: true, passive: true }); await wait('Warming up'); await stage.warm(); fresh(); poseCars(1, 0);
   for (const b of document.querySelectorAll('[name=pace]')) { b.checked = b.value === pace; b.addEventListener('change', () => { pace = b.value; store.set('pace', pace); }); }
   $('start').onclick = play; $('again').onclick = play; $('resume').onclick = resume; $('restart').onclick = play; $('quit').onclick = menu; $('toMenu').onclick = menu; for (const b of document.querySelectorAll('[data-mute]')) b.onclick = mute; label();
   menu(); poseCars(1, 0); draw(0.016, clock); requestAnimationFrame(frame);
@@ -124,4 +124,4 @@ async function boot() {
     view(p, l, fov = 50) { manual = true; for (const q of ['hud', 'menu']) $(q).style.display = 'none'; free = true; const C = stage.camera; if (C.view && C.view.enabled) C.clearViewOffset(); C.position.set(...p); C.lookAt(...l); C.fov = fov; C.updateProjectionMatrix(); const d = v1.set(l[0] - p[0], 0, l[2] - p[2]).normalize(); draw(DT, clock, { x: d.x, z: d.z }); free = false; },
     at(i, lat, y, i2, lat2, y2, fov) { const a = onRoad(T, i, lat), b = onRoad(T, i2, lat2); this.view([a.x, a.y + y, a.z], [b.x, b.y + y2, b.z], fov); } };
 }
-boot().catch((e) => { console.error(e); $('loadT').textContent = 'This game needs WebGL 2. Try a recent browser with hardware acceleration on.'; });
+boot().catch((e) => { console.error(e); Arcade.fail('This game needs WebGL 2. Try a recent browser with hardware acceleration on.'); });

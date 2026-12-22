@@ -63,7 +63,7 @@ function shoot() {
   if (G.ammo <= 0) { if (G.cd <= 0) { sound.dry(); G.cd = 0.25; reload(); } return; }
   G.ammo--; G.cd = 60 / 720; G.shots++; const s = gun.state; org.copy(stage.camera.position); stage.camera.getWorldDirection(fwd); const sp = (s.aim > 0.6 ? 0.0016 : 0.011 + pl.speed * 0.0025) + (pl.ground ? 0 : 0.02) + s.kick * 0.25 * (1 - s.aim * 0.8);
   fwd.x += (Math.random() - 0.5) * sp * 2; fwd.y += (Math.random() - 0.5) * sp * 2; fwd.z += (Math.random() - 0.5) * sp * 2; fwd.normalize();
-  gun.fire(); sound.shot(); pl.kick += s.aim > 0.6 ? 0.0085 : 0.012; pl.kickX += (Math.random() - 0.46) * 0.006; const mz = gun.muzzle(tmp.clone()); fx.light(tmp2.copy(mz).addScaledVector(fwd, 0.5).setY(mz.y + 0.25), 26, 0xffb866, 34); fx.smoke(mz, 0.07, 0.45, 0.07, 0.5, 0x8a8a88, 4);
+  gun.fire(); sound.shot(); pl.kick += s.aim > 0.6 ? 0.0085 : 0.012; pl.kickX += (Math.random() - 0.46) * 0.006; const mz = gun.muzzle(tmp.clone()); fx.light(tmp2.copy(mz).addScaledVector(fwd, 0.5).setY(mz.y + 0.25), 11, 0xffb866, 34); fx.smoke(mz, 0.07, 0.45, 0.07, 0.5, 0x8a8a88, 4);
   tmp2.set(1, 0.5, -0.5).applyQuaternion(stage.camera.quaternion).multiplyScalar(2 + Math.random()); fx.shells.spawn(gun.port(tmp).clone(), tmp2.clone().add(pl.v), 0xffffff, 0.019, 2.2);
   const w = rayBoxes(org, fwd, 90, world.solids, ray), h = foes.hitscan(org, fwd, w.t), end = org.clone().addScaledVector(fwd, h ? h.t : w.t); if (Math.random() < 0.6) fx.tracer(mz, end, 0xffd08a, 0.009);
   if (h?.part === 'shield') { G.hits++; foes.shieldHit(h.e, end); sound.shield(hooks.pan(end)); G.bounce = (G.bounce || 0) + 1; if (G.bounce % 14 === 0) say('The shield holds', G.emp >= 1 ? 'Pulse drops it, or get behind the machine.' : 'Get behind the machine and hit the vents.', 2.4); }
@@ -150,13 +150,13 @@ function touchControls() {
 }
 
 async function boot() {
-  const wait = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); }); await wait();
-  stage = new Stage(canvas, { fov: 74, near: 0.03, far: 260, exposure: 1.3, aoRadius: 0.7, bloom: { strength: 0.32, radius: 0.6, threshold: 1.2 }, lens: { vignette: 0.34, grain: 0.028, fringe: 0.0011 }, onLost: () => { $('loadT').textContent = 'The graphics context was lost. Reload to continue.'; show('load'); } });
+  const wait = () => Arcade.paint(); await wait();
+  stage = new Stage(canvas, { fov: 74, near: 0.03, far: 260, exposure: 1.3, aoRadius: 0.7, bloom: { strength: 0.32, radius: 0.6, threshold: 1.2 }, lens: { vignette: 0.34, grain: 0.028, fringe: 0.0011 }, onLost: () => { show('load'); Arcade.fail('The graphics context was lost.'); } });
   world = buildWorld(stage); $('loadT').textContent = 'Arming the machines'; await wait(); gun = buildGun(); stage.scene.add(stage.camera); stage.camera.add(gun.root); fx = new FX(stage.scene); foes = new Enemies(stage.scene, world, Object.assign(hooks, { fx, sound })); world.mirror.hide.push(gun.root, fx.rain); world.onThunder = () => sound.thunder();
   const fit = () => stage.resize(innerWidth, innerHeight); addEventListener('resize', fit); fit(); $('loadT').textContent = 'Warming up'; await wait();
-  idle(0, 0); gun.root.visible = true; draw(0.016, 0); fresh(); if (touch) touchControls(); $('sens').value = sens; $('sens').addEventListener('input', (e) => { sens = +e.target.value; try { localStorage.setItem('last-relay-sens', sens); } catch (err) { /* private mode */ } });
+  await stage.warm(); idle(0, 0); gun.root.visible = true; draw(0.016, 0); fresh(); if (touch) touchControls(); $('sens').value = sens; $('sens').addEventListener('input', (e) => { sens = +e.target.value; try { localStorage.setItem('last-relay-sens', sens); } catch (err) { /* private mode */ } });
   $('start').onclick = play; $('again').onclick = play; $('resume').onclick = resume; $('restart').onclick = play; $('quit').onclick = menu; $('toMenu').onclick = menu; for (const b of document.querySelectorAll('[data-mute]')) { b.onclick = mute; b.textContent = sound.muted ? 'Sound off' : 'Sound on'; }
   menu(); requestAnimationFrame(frame);
   window.__debug = { pl, inp, foes, fx, stage, world, gun, sound, WAVES, get G() { return G; }, get mode() { return mode; }, play, pause, finish, pulse, reload, shoot, manual(v) { manual = v; }, step(n = 1, dt = 1 / 60) { manual = true; for (let i = 0; i < n; i++) { this.t = (this.t || 100) + dt; if (mode === 'play') tick(dt, this.t); } }, render() { draw(1 / 60, this.t || 100); }, view(p, l, fov = 50) { const c = stage.camera; gun.root.visible = false; c.position.set(...p); c.lookAt(...l); c.fov = fov; c.updateProjectionMatrix(); this.render(); gun.root.visible = true; } };
 }
-boot().catch((e) => { console.error(e); $('loadT').textContent = 'This game needs WebGL 2. Try a recent browser with hardware acceleration on.'; });
+boot().catch((e) => { console.error(e); Arcade.fail('This game needs WebGL 2. Try a recent browser with hardware acceleration on.'); });
